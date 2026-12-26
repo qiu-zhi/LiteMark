@@ -32,38 +32,40 @@
 
 ### Mermaid 图表
 
-支持流程图、时序图、类图、状态图、ER 图、饼图、甘特图、思维导图、时间轴、用户旅程、Git 图、象限图、需求图、桑基图与柱线组合图。完整语法范围见 [Mermaid 支持说明](docs/mermaid-support.md)。
+**解析、布局与绘制全部由 Qt（QPainter）实现，不依赖 Mermaid.js、浏览器内核或第三方渲染库。**
+
+支持流程图、时序图、类图、状态图、ER 图、饼图、甘特图、思维导图、时间轴、用户旅程、Git 图、象限图、需求图、桑基图与柱线组合图。完整语法范围见 [Mermaid 支持说明](docs/mermaid-support.md)。以下是 LiteMark 深色预览效果：
 
 <p align="center">
-  <img src="docs/images/mermaid/01-flowchart.png" width="45%" alt="流程图">
-  <img src="docs/images/mermaid/02-sequence-diagram.png" width="45%" alt="时序图">
+  <img src="docs/images/mermaid/01-flowchart.png" width="45%" align="top" alt="流程图">
+  <img src="docs/images/mermaid/02-sequence-diagram.png" width="45%" align="top" alt="时序图">
 </p>
 <p align="center">
-  <img src="docs/images/mermaid/03-class-diagram.png" width="45%" alt="类图">
-  <img src="docs/images/mermaid/04-state-diagram.png" width="45%" alt="状态图">
+  <img src="docs/images/mermaid/03-class-diagram.png" width="45%" align="top" alt="类图">
+  <img src="docs/images/mermaid/04-state-diagram.png" width="45%" align="top" alt="状态图">
 </p>
 <p align="center">
-  <img src="docs/images/mermaid/05-er-diagram.png" width="45%" alt="ER 图">
-  <img src="docs/images/mermaid/06-pie-chart.png" width="45%" alt="饼图">
+  <img src="docs/images/mermaid/05-er-diagram.png" width="45%" align="top" alt="ER 图">
+  <img src="docs/images/mermaid/06-pie-chart.png" width="45%" align="top" alt="饼图">
 </p>
 <p align="center">
-  <img src="docs/images/mermaid/07-gantt-chart.png" width="45%" alt="甘特图">
-  <img src="docs/images/mermaid/08-mindmap.png" width="45%" alt="思维导图">
+  <img src="docs/images/mermaid/07-gantt-chart.png" width="45%" align="top" alt="甘特图">
+  <img src="docs/images/mermaid/08-mindmap.png" width="45%" align="top" alt="思维导图">
 </p>
 <p align="center">
-  <img src="docs/images/mermaid/09-timeline.png" width="45%" alt="时间轴">
-  <img src="docs/images/mermaid/10-journey.png" width="45%" alt="用户旅程图">
+  <img src="docs/images/mermaid/09-timeline.png" width="45%" align="top" alt="时间轴">
+  <img src="docs/images/mermaid/10-journey.png" width="45%" align="top" alt="用户旅程图">
 </p>
 <p align="center">
-  <img src="docs/images/mermaid/11-git-graph.png" width="45%" alt="Git 图">
-  <img src="docs/images/mermaid/12-quadrant-chart.png" width="45%" alt="象限图">
+  <img src="docs/images/mermaid/11-git-graph.png" width="45%" align="top" alt="Git 图">
+  <img src="docs/images/mermaid/12-quadrant-chart.png" width="45%" align="top" alt="象限图">
 </p>
 <p align="center">
-  <img src="docs/images/mermaid/13-requirement-diagram.png" width="45%" alt="需求图">
-  <img src="docs/images/mermaid/14-sankey-diagram.png" width="45%" alt="桑基图">
+  <img src="docs/images/mermaid/13-requirement-diagram.png" width="45%" align="top" alt="需求图">
+  <img src="docs/images/mermaid/14-sankey-diagram.png" width="45%" align="top" alt="桑基图">
 </p>
 <p align="center">
-  <img src="docs/images/mermaid/15-xychart.png" width="45%" alt="柱线组合图">
+  <img src="docs/images/mermaid/15-xychart.png" width="45%" align="top" alt="柱线组合图">
 </p>
 
 ## 性能
