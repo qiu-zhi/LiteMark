@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Package>
+    <DisplayName>LiteMark</DisplayName>
+    <Description>轻量的本地 Markdown 编辑器</Description>
+    <Version>0.1.1</Version>
+    <ReleaseDate>2026-11-17</ReleaseDate>
+    <Name>app.litemark.LiteMark</Name>
+    <Default>true</Default>
+    <Script>installscript.qs</Script>
+    <UserInterfaces>
+        <UserInterface>targetpage.ui</UserInterface>
+        <UserInterface>readypage.ui</UserInterface>
+    </UserInterfaces>
+</Package>

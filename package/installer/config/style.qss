@@ -1,0 +1,274 @@
+/* 轻墨 LiteMark 安装向导样式
+ *
+ * 和主程序同一套外观：深色底（#0D0D0F）+ 薄荷绿强调色（#34D399）。
+ * 色值直接取自 qml/design/Tokens.qml 的深色分支：
+ *   base #0D0D0F / surface #16161A / surface2 #1D1D22 / surface3 #26262C
+ *   line #2A2A31 / line2 #3A3A43 / ink #EDEBE6 / ink2 #A3A19B / ink3 #737169
+ *   accent（mint 深色） #34D399，压在强调色上的文字 #0D0D0F
+ *
+ * 三条规矩：一套抬头、一种强调色、能省的字不写。
+ * 抬头统一由 QWizard 的标题标签承载，一行：品牌标 + 「动作：轻墨 LiteMark」。
+ * 注意：QSS 字符串里的中文会乱码，中文一律写成 &#xxxxx; 实体。
+ */
+
+QWidget {
+    color: #EDEBE6;
+    font-family: "Microsoft YaHei UI", "Microsoft YaHei";
+    font-size: 10pt;
+}
+
+/* IgnoreSubTitles(=2)：没有副标题就不画页眉那条空白带 */
+QWizard {
+    background-color: #0D0D0F;
+    qproperty-options: 2;
+}
+
+QWizardPage {
+    background-color: #0D0D0F;
+    qproperty-subTitle: "";
+}
+
+/* 全站唯一的抬头样式：10pt、不加粗、暖灰。文字按页写在各自的 qproperty-title 里 */
+QWizard > QWidget > QLabel {
+    background-color: #0D0D0F;
+    color: #A3A19B;
+    font-size: 10pt;
+    font-weight: 400;
+    padding: 18px 26px 0 26px;
+}
+
+/* 上一条会把容器底色刷不到的几个层级补成深底 */
+QWizard > QWidget > QWidget {
+    background-color: #0D0D0F;
+}
+
+/* 弹窗（退出确认、错误提示等 QMessageBox）：
+   QMessageBox 是挂在 QWizard 下的子窗口，上面两条 QWizard > QWidget > * 规则会连带
+   弹窗里的图标区 / 文字区一起刷成黑块 + 大内边距。这里用同样或更具体的规则、
+   放在后面把它盖回正常的深色对话框。 */
+QWizard > QMessageBox {
+    background-color: #16161A;
+}
+
+QWizard > QMessageBox QWidget {
+    background-color: #16161A;
+}
+
+QWizard > QMessageBox QLabel {
+    background: transparent;
+    color: #EDEBE6;
+    font-size: 10pt;
+    font-weight: 400;
+    padding: 0;
+}
+
+QWizard > QMessageBox QPushButton {
+    min-width: 76px;
+    padding: 5px 18px;
+}
+
+/* 欢迎页（框架自带页）：抬头 + 一句定位语 */
+QInstaller--IntroductionPage {
+    background-color: #0D0D0F;
+    qproperty-title: "<span style='color:#A3A19B; font-size:10pt'>&#27426;&#36814;&#20351;&#29992;&#65306;&#36731;&#22696; LiteMark</span>";
+}
+
+QInstaller--IntroductionPage QLabel {
+    color: #737169;
+    font-size: 10pt;
+    padding: 10px 26px 0 26px;
+    qproperty-text: "<span style='color:#737169; font-size:10pt'>&#36328;&#24179;&#21488;&#12289;&#36731;&#37327;&#30340;&#26412;&#22320; Markdown &#32534;&#36753;&#22120;</span>";
+}
+
+/* 安装中（框架自带页）：只留进度条 + 状态，详情按钮降级成文字链 */
+QInstaller--PerformInstallationPage {
+    background-color: #0D0D0F;
+    padding-left: 26px;
+    padding-right: 26px;
+    qproperty-title: "<span style='color:#A3A19B; font-size:10pt'>&#27491;&#22312;&#23433;&#35013;&#65306;&#36731;&#22696; LiteMark</span>";
+}
+
+QInstaller--PerformInstallationPage QProgressBar {
+    background-color: #26262C;
+    border: none;
+    border-radius: 3px;
+    min-height: 6px;
+    max-height: 6px;
+    margin: 8px 14px 0 16px;
+    color: transparent;
+}
+
+QInstaller--PerformInstallationPage QProgressBar::chunk {
+    background-color: #34D399;
+    border-radius: 3px;
+}
+
+QInstaller--PerformInstallationPage QLabel {
+    color: #737169;
+    font-size: 9pt;
+    padding: 8px 0 0 12px;
+}
+
+QInstaller--PerformInstallationPage QPushButton {
+    background: transparent;
+    border: none;
+    color: #737169;
+    font-size: 9pt;
+    padding: 14px 0 0 15px;
+    min-width: 0;
+    text-align: left;
+}
+
+QInstaller--PerformInstallationPage QPushButton:hover {
+    color: #34D399;
+    text-decoration: underline;
+}
+
+/* 完成页（框架自带页）：抬头 + 正文 + 运行勾选 */
+QInstaller--FinishedPage {
+    background-color: #0D0D0F;
+    padding-left: 26px;
+    padding-right: 26px;
+    qproperty-title: "<span style='color:#A3A19B; font-size:10pt'>&#23433;&#35013;&#23436;&#25104;&#65306;&#36731;&#22696; LiteMark</span>";
+}
+
+/* 框架自带的那四行英文样板文案（已安装到 / 请点完成…）是纯冗余，
+   压成 0 高度藏掉：只留抬头、运行勾选、完成按钮 */
+QInstaller--FinishedPage QLabel,
+QInstaller--FinishedPage QTextEdit,
+QInstaller--FinishedPage QTextBrowser {
+    max-height: 0px;
+    min-height: 0px;
+    padding: 0;
+    border: none;
+    background: transparent;
+}
+
+QInstaller--FinishedPage QCheckBox {
+    padding: 12px 0 0 18px;
+}
+
+/* 按钮：主按钮是唯一的薄荷绿实心色块 */
+QPushButton {
+    background-color: #1D1D22;
+    border: 1px solid #2A2A31;
+    border-radius: 7px;
+    padding: 6px 18px;
+    min-width: 84px;
+    color: #EDEBE6;
+}
+
+QPushButton:hover {
+    background-color: #26262C;
+    border-color: #3A3A43;
+}
+
+QPushButton:pressed {
+    background-color: #16161A;
+}
+
+QPushButton:default {
+    background-color: #34D399;
+    border-color: #34D399;
+    color: #0D0D0F;
+    font-weight: 600;
+}
+
+QPushButton:default:hover {
+    background-color: #4EE0AC;
+    border-color: #4EE0AC;
+}
+
+QPushButton:default:pressed {
+    background-color: #2BBF85;
+    border-color: #2BBF85;
+}
+
+QPushButton:disabled {
+    background-color: #16161A;
+    border-color: #2A2A31;
+    color: #54524C;
+}
+
+QLineEdit {
+    background-color: #1D1D22;
+    border: 1px solid #2A2A31;
+    border-radius: 6px;
+    padding: 5px 8px;
+    color: #EDEBE6;
+    selection-background-color: #34D399;
+    selection-color: #0D0D0F;
+}
+
+QLineEdit:focus {
+    border-color: #34D399;
+}
+
+/* 安装选项卡片 */
+#OptionsCard {
+    background-color: #1D1D22;
+    border: 1px solid #2A2A31;
+    border-radius: 8px;
+}
+
+QCheckBox {
+    spacing: 9px;
+    color: #EDEBE6;
+}
+
+/* 勾选框自己画：系统默认是 Windows 蓝，和薄荷绿强调色打架。
+   勾图标走资源图（url 用绝对资源路径才解析得到）。 */
+QCheckBox::indicator {
+    width: 16px;
+    height: 16px;
+    border: 1px solid #4A4A55;
+    border-radius: 4px;
+    background-color: #16161A;
+}
+
+QCheckBox::indicator:hover {
+    border-color: #34D399;
+}
+
+QCheckBox::indicator:checked {
+    background-color: #34D399;
+    border-color: #34D399;
+    image: url(:/metadata/installer-config/tick_png);
+}
+
+/* 安装进度页的「详细信息」框是 QPlainTextEdit（QtIFW 3.x 用的是 LazyPlainTextEdit），
+   不是 QTextEdit/QTextBrowser，少写它就会露出系统白底 + 浅色字，看不清。 */
+QTextEdit, QTextBrowser, QPlainTextEdit {
+    background-color: #16161A;
+    border: 1px solid #2A2A31;
+    border-radius: 8px;
+    padding: 6px;
+    color: #A3A19B;
+}
+
+QScrollBar:vertical {
+    background: transparent;
+    width: 10px;
+    margin: 2px;
+}
+
+QScrollBar::handle:vertical {
+    background: #3A3A43;
+    border-radius: 3px;
+    min-height: 24px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background: #4A4A55;
+}
+
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0;
+}
+
+QToolTip {
+    background-color: #26262C;
+    color: #EDEBE6;
+    border: 1px solid #3A3A43;
+    padding: 4px 8px;
+}

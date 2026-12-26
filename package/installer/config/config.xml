@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Installer>
+    <Name>LiteMark</Name>
+    <Version>0.1.1</Version>
+    <Title>LiteMark</Title>
+    <Publisher>LiteMark</Publisher>
+
+    <!-- 界面：深色底 + 薄荷绿强调色（和主程序同一套外观），所有页面共用一套抬头（见 style.qss） -->
+    <InstallerApplicationIcon>app</InstallerApplicationIcon>
+    <!-- 品牌只出现在窗口标题栏的图标上，页面内容里不再重复放 logo -->
+
+    <InstallerWindowIcon>app.png</InstallerWindowIcon>
+    <StyleSheet>style.qss</StyleSheet>
+    <WizardStyle>Modern</WizardStyle>
+    <WizardDefaultWidth>640</WizardDefaultWidth>
+    <WizardDefaultHeight>296</WizardDefaultHeight>
+    <!-- 只有 QtIFW 4.x 认识这个元素（3.x 没有页面列表，写了会报错）。
+         用 -Profile qt5（QtIFW 3.2.2）打包时 build-installer.ps1 会自动删掉这一行。 -->
+    <WizardShowPageList>false</WizardShowPageList>
+    <!-- 只为把 tick.png 打进安装包资源（Modern 样式不绘制 BackgroundPixmap），
+         style.qss 里用它画勾选框的对勾 -->
+    <Background>tick.png</Background>
+
+    <TargetDir>C:/Program Files/LiteMark</TargetDir>
+    <AllowNonAsciiCharacters>true</AllowNonAsciiCharacters>
+
+    <StartMenuDir>LiteMark</StartMenuDir>
+    <MaintenanceToolName>LiteMarkMaintenance</MaintenanceToolName>
+
+    <ControlScript>controller.qs</ControlScript>
+
+    <RunProgram>@TargetDir@/LiteMark.exe</RunProgram>
+    <RunProgramDescription>运行 LiteMark</RunProgramDescription>
+</Installer>

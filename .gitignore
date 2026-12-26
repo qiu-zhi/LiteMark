@@ -1,0 +1,52 @@
+build/
+build-*/
+cmake-build-*/
+CMakeLists.txt.user*
+*.user
+.qtc_clangd/
+.vscode/
+.idea/
+*.autosave
+smoke*.png
+*.o
+*.obj
+*.exe
+*.dll
+deployment/
+
+# 打包产物（体积很大，且可从源码重建）
+package/build/
+package/out/
+
+# 冒烟/Android 调试截图与日志
+out-*/
+
+# AI 工具生成的本地目录 / 文档 / 记忆（不入库）
+.arts/
+.atomcode/
+.codeartsdoer/
+.security/
+.workbuddy/
+.qtcreator/
+.claude/
+.cursor/
+.codex/
+.agents/
+memory/
+.gitkeep
+AGENTS.md
+CLAUDE.md
+.aider*
+.windsurfrules
+
+# 本地打包/编译依赖与调试产物（打包脚本保留，库文件不入库）
+*.lib
+*.pdb
+*.so
+*.dylib
+
+# 签名密钥与密码配置绝不入库
+*.keystore
+*.jks
+keystore.properties
+key.properties
