@@ -87,7 +87,7 @@
 
 - **Windows 10/11**：`LiteMark-Setup-0.1.0.exe`（安装版，Qt6）
 - **Windows 7**：`LiteMark-Setup-0.1.0-win7.exe`（安装版，Qt5.15 档位；需 Win7 SP1，并安装 KB4490628、KB4474419（SHA-2 支持）和 KB2999226（Universal CRT））
-- **Android**：`LiteMark-0.1.0-arm64-v8a-debugsigned.apk`（arm64-v8a，当前为调试签名测试包；正式分发用 `package/build-android.ps1` 配正式 keystore 重打）
+- **Android**：`LiteMark-0.1.0-arm64-v8a.apk`（arm64-v8a release 正式签名包）
 
 ## 从源码构建
 
