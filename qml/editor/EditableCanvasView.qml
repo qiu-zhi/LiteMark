@@ -300,6 +300,19 @@ Item {
             root.refreshAnchor();
         }
     }
+    // 整篇换内容（重新加载 / 换文档）：迟滞总高与锚点缓存一起清掉。
+    Connections {
+        target: root.modelRef
+        ignoreUnknownSignals: true
+        function onModelReset() {
+            root.latchedTotal = 0;
+            root.firstLineF = 0;
+            root.viewTopAccounted = 0;
+            root.syncAnchor = 0;
+            root.refreshFirstLine();
+            root.refreshAnchor();
+        }
+    }
 
     // ---- 定位 ----
     function setScrollY(y) {

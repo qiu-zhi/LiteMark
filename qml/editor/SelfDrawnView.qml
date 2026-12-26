@@ -736,6 +736,20 @@ Item {
             root.refreshAnchor();
         }
     }
+    // 整篇换内容（重新加载 / 换文档）：迟滞总高与锚点缓存一起清掉，
+    // 让滑块长度 / 位置按新文档重新计算（滚动位置本身由 C++ 复位为 0）。
+    Connections {
+        target: root.modelRef
+        ignoreUnknownSignals: true
+        function onModelReset() {
+            root.latchedTotal = 0;
+            root.firstLineF = 0;
+            root.viewTopAccounted = 0;
+            root.syncAnchor = 0;
+            root.refreshFirstLine();
+            root.refreshAnchor();
+        }
+    }
 
     // 打开链接：相对地址（同目录的 .md、图片等）要先按文档基准地址解析，
     // 否则会被当成相对当前工作目录的路径，打不开。纯锚点 #foo 不解析。

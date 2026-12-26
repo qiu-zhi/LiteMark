@@ -244,7 +244,18 @@ void VirtualPaintItem::connectModel()
     m_connReset = connect(m_model, &QAbstractItemModel::modelReset, this, [this] {
         m_ledger.setCount(m_model->count());
         clearLayoutCache();
+        // 整篇换内容（重新加载 / 换文档）：滚动位置一并回到顶部。
+        // 高度账刚清空时总高会瞬时塌成 0，首帧会从第 0 行画；若只让画布跳顶
+        // 而 m_contentY / 滑块锚点还停在旧位置，就出现"内容在开头、滚动条没复位"。
+        const bool wasPinned = m_pinEnd;
+        const bool moved = wasPinned || m_contentY != 0.0;
+        m_pinEnd = false;
+        m_contentY = 0;
         invalidateFrame();
+        if (wasPinned)
+            emit pinEndChanged();
+        if (moved)
+            emit contentYChanged();
         emit countChanged();
         emit totalChanged();
     });

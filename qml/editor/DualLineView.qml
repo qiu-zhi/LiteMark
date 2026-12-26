@@ -253,6 +253,16 @@ Item {
         target: root.doc
         ignoreUnknownSignals: true
         function onTextChanged() { root.lastEditMs = Date.now(); }
+        // 整篇换内容（外部重载 / 换文档）时两栏都复位到顶部，别把这次
+        // 程序性复位当成用户滚动再互推一次。
+        function onModelReset() {
+            root.cancelPendingPush();
+            root.syncTarget = null;
+            root.guardP = -1;
+            root.guardEcho = -1;
+            root.programmaticUntil = Date.now() + 500;
+            root.lastEditMs = Date.now();
+        }
     }
 
     // 拖动某一侧的滚动条期间，整体屏蔽另一侧的回声：拖动是连续动作，

@@ -171,7 +171,17 @@ void EditorCanvasItem::connectModel()
     m_connReset = connect(m_model, &QAbstractItemModel::modelReset, this, [this] {
         clearLayoutCache();
         m_ledger.setCount(m_model->count());
+        // 整篇换内容（重新加载 / 换文档）：滚动位置与预览侧同口径回到顶部，
+        // 并通知 QML 刷新滑块锚点 —— 否则内容跳顶而滑块还停在旧位置。
+        const bool wasPinned = m_pinEnd;
+        const bool moved = wasPinned || m_contentY != 0.0;
+        m_pinEnd = false;
+        m_contentY = 0;
         invalidate();
+        if (wasPinned)
+            emit pinEndChanged();
+        if (moved)
+            emit contentYChanged();
         emit countChanged();
         emit totalChanged();
     });
