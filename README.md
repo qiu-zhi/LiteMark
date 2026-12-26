@@ -93,7 +93,7 @@
 
 ### Windows 7 SP1 64 位补丁（按顺序装）
 
-Windows 7 档位只支持 **64 位**系统，安装 LiteMark 前请先按下面顺序装齐补丁，每装一个按提示重启。两个较大的补丁文件约 62 MB，仓库不收录，请从微软官方更新目录下载 **x64** 版本：
+Windows 7 档位只支持 **64 位**系统。安装 LiteMark 前按下面顺序安装补丁即可，**不需要每步重启**；全部装完后再重启一次（如系统提示需要）再安装 LiteMark。两个较大的补丁文件约 62 MB，仓库不收录，请从微软官方更新目录下载 **x64** 版本：
 
 1. **先装 [KB4490628](https://www.catalog.update.microsoft.com/Search.aspx?q=KB4490628)（服务堆栈更新 / SSU）**：较新的服务堆栈是后续更新能正常安装的前提；不先装它，后面装 SHA-2 补丁可能失败。在目录里选「Windows 7 x64」的 `windows6.1-kb4490628-x64_*.msu`（约 9.1 MB）。
 2. **再装 [KB4474419](https://www.catalog.update.microsoft.com/Search.aspx?q=KB4474419)（v3，SHA-2 代码签名支持）**：Windows 7 SP1 默认不支持 SHA-2 签名，缺少它会导致新版安装包、系统更新或程序的签名校验失败。在目录里选「Windows 7 x64」的 `windows6.1-kb4474419-v3-x64_*.msu`（约 53.3 MB）。
