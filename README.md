@@ -1,9 +1,9 @@
-# 轻墨 LiteMark
+# LiteMark
 
-轻量的本地 Markdown 编辑器，**Qt 6 + QML + C++** 原生实现（Windows 7 兼容档位使用 Qt 5.15），不基于 Electron，不内嵌浏览器内核。
+轻量的本地 Markdown 编辑器，**Qt 6.12 + QML + C++** 原生实现（Windows 7 兼容档位使用 Qt 5.15），不基于 Electron，不内嵌浏览器内核。
 
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Android-blue)
-![qt](https://img.shields.io/badge/Qt-6.8%2B-41CD52)
+![qt](https://img.shields.io/badge/Qt-6.8%2B%20%7C%205.15-41CD52)
 ![version](https://img.shields.io/badge/version-v0.1.0-orange)
 
 ## 为什么做这个
@@ -12,9 +12,9 @@
 我想做一个轻快且相对省内存的本地编辑器：
 
 - **原生渲染**：界面与正文全部由 Qt6 自绘，没有内嵌浏览器。
-- **大文件友好**：只保留一份文本，排版通过虚拟化渲染，只刷新可见行，1GB 的 Markdown 文件也能快速打开。默认支持导出为Word、PDF格式，为导出做了性能优化。
+- **大文件友好**：只保留一份文本，排版通过虚拟化渲染，只刷新可见行，1GB 的 Markdown 文件也能快速打开。默认支持导出 docx、pdf 格式，针对大文档导出做了性能优化。
 - **墨水屏友好**：内置墨水屏模式，关掉所有动画、透明效果，配合物理翻页键和虚拟翻页键阅读，将容易吃灰的设备利用起来。
-- **跨平台**：电脑、平板、手机、墨水屏阅读器都能用。针对 Win7 系统做了 Qt5 适配，目前没有设备适配苹果、鸿蒙。
+- **跨平台**：目前主打Windows和安卓平台。针对 Win7 系统做了 Qt5 适配（独立打包），目前没有设备适配苹果、鸿蒙。
 
 ## 特色功能
 
@@ -36,13 +36,12 @@
 
 ### 墨水屏模式
 
-- 关闭所有动画、过渡与透明特效：光标不闪、背景只支持纯色或静态图片、界面完全不透明。
+- 关闭所有动画、过渡与透明特效：光标不闪、背景只支持纯色或静态图片。
 - 支持物理翻页键（音量键 / 翻页键）与屏幕右下角的**虚拟翻页按钮**（上翻 / 下翻），按屏翻页，避免滚动逐行重绘造成的残影与卡顿。
-- 桌面端在墨水屏模式下隐藏半透明阅读模式。
 
 ### 桌面与安卓双端
 
-- **Android**：arm64-v8a 原生应用，手机与平板共用一套界面。窄屏抽屉式侧栏、触屏滚动与长按选词、安全区适配、横竖屏自适应。
+- **Android**：arm64-v8a 原生应用，手机与平板共用一套界面。窄屏抽屉式侧栏、触屏滚动与长按选词、挖孔屏安全区适配、横竖屏自适应。
 - **Windows**：无边框自绘窗口、系统级文件关联与文档图标、安装包一键安装。
 - 自动识别 UTF-8 / UTF-8 BOM / UTF-16 / UTF-32 / GBK；保存统一为 UTF-8（原有 BOM 则保留 BOM），并还原原换行符风格。
 
@@ -65,14 +64,7 @@
 流程图、时序图、类图、状态图、ER 图、饼图、甘特图、思维导图、时间轴、用户旅程、Git 提交图、
 象限图、需求图、桑基图、柱线组合图；可在设置里关闭预览中的 Mermaid 渲染（降级为普通代码块）。
 常用语法子集由 44 条自检用例覆盖（`LITEMARK_MERMAID_TEST`），导出 PDF / DOCX 时会一并渲染为图片。
-复杂布局可能仍有边交叉或标签重叠。
-
-### 应用内更新
-
-设置页「版本信息」可一键检查最新 Release：发现新版本后弹窗展示更新内容与下载进度，下载完成经
-SHA-256 强制校验（优先 Release asset 的 digest 字段，其次 `SHA256SUMS*` / `checksums.txt`）后由用户
-确认启动安装器。支持私有仓库（GitHub / Gitea）访问令牌，令牌只发往同域的 HTTPS API；仅本机回环
-或手动开启「允许明文 HTTP 更新源」时才允许 HTTP，供局域网自托管仓库联调。
+复杂布局可能仍有边交叉或标签重叠，支持范围见 [Mermaid 支持说明](docs/mermaid-support.md)。
 
 ## 性能
 
@@ -80,7 +72,7 @@ SHA-256 强制校验（优先 Release asset 的 digest 字段，其次 `SHA256SU
 
 ### 测试环境
 
-CPU是 Intel Ultra 7 155H、16 + 1T SSD、Win11系统。
+Intel Ultra 7 155H、16 + 1T SSD、Win11系统。
 构建：MinGW 13.1 64 位、Ninja、Qt 6.12（Release）。
 渲染：Windows 11 实窗口，1280×800 分栏视图，默认 D3D11。
 取样：每种文件大小连跑 3 次，取中位数（测量日期 2026-12-23）。
@@ -143,25 +135,35 @@ Qt5 档位（n=200 冷排版 23.4 ms）与 Qt6 持平。
 前往 [Releases](../../releases) 页面下载：
 
 - **Windows 10/11**：`LiteMark-Setup-0.1.0.exe`（安装版，Qt6）
-- **Windows 7**：`LiteMark-Setup-0.1.0-win7.exe`（安装版，Qt5.15 档位；Win7 需 SP1 并安装 KB2999226）
+- **Windows 7**：`LiteMark-Setup-0.1.0-win7.exe`（安装版，Qt5.15 档位；Win7 需 SP1，并安装 KB4490628、KB4474419（SHA-2 支持）和 KB2999226（Universal CRT））
 - **Android**：`LiteMark-0.1.0-arm64-v8a-debugsigned.apk`（arm64-v8a，当前为调试签名测试包；
   正式分发用 `package/build-android.ps1` 配正式 keystore 重打，产物在 `build-android/out/`）
 
 ## 从源码构建
 
-要求：CMake ≥ 3.21、Qt 6.8+、C++20、Ninja（或 Make）、MinGW 64 位或 MSVC。
+要求：CMake ≥ 3.21、C++20、Ninja（或 Make）。
+
+项目有两套受支持的 Qt 档位：
+
+- **默认桌面档位：Qt 6.8+**（实测 Qt 6.12，MinGW 64 位或 MSVC），用于 Windows 10/11 与 Android。
+- **Win7 兼容档位：Qt 5.15**（实测 Qt 5.15.2，MSVC 2019 64 位），配置时传 `-DLITEMARK_USE_QT5=ON`，用于 Windows 7 SP1+ / Windows 8 / Windows 10 / Windows 11。
 
 ```bash
+# 默认桌面档位（Qt 6.8+）
 cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_PREFIX_PATH=<Qt安装目录>/6.12.0/mingw_64
 cmake --build build
+
+# Win7 兼容档位（Qt 5.15）
+cmake -G Ninja -B build-qt5 -DCMAKE_BUILD_TYPE=Release -DLITEMARK_USE_QT5=ON \
+      -DCMAKE_PREFIX_PATH=<Qt安装目录>/5.15.2/msvc2019_64
+cmake --build build-qt5
 ```
 
-产物为 `build/LiteMark.exe`。运行时需要 Qt 的 `bin` 目录在 `PATH` 中；
-发布时用 `windeployqt build/LiteMark.exe` 收集依赖。
+产物为 `build/LiteMark.exe`（Qt6）或 `build-qt5/LiteMark.exe`（Qt5）。运行时需要对应 Qt 的 `bin` 目录在 `PATH` 中；
+发布时用 `windeployqt` 收集依赖。
 
-Android 构建与打包见 [打包说明](package/README.md)。
-应用内更新源可用 `-DLITEMARK_UPDATE_REPO=<仓库地址>` 在编译期指定（亦可在环境变量
+Android 构建与打包见 [打包说明](package/README.md)。应用内更新源可用 `-DLITEMARK_UPDATE_REPO=<仓库地址>` 在编译期指定（亦可在环境变量
 `LITEMARK_UPDATE_REPO` 或 `settings.ini` 的 `[updates] repo` 覆盖）。
 
 ## 许可

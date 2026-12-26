@@ -50,3 +50,6 @@ CLAUDE.md
 *.jks
 keystore.properties
 key.properties
+
+# Windows 更新补丁包（本地测试环境用）
+*.msu
