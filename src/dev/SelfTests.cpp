@@ -1200,6 +1200,49 @@ int runHtmlCompatTest()
     check(exported.contains(QStringLiteral("example.com/b.gif")), "export image b");
     check(!exported.contains(QStringLiteral("&lt;p align")), "export p shell stripped");
 
+    // 多行裸 <img> 在同一 <p align=center> 包装里要并成一行：第一行渲染整排，
+    // 后续行 skip（0 高），imageInfos 把后续行的图片一起返回。
+    {
+        MarkdownLineModel multi;
+        multi.setText(QStringLiteral(
+                "<p align=\"center\">\n"
+                "  <img src=\"https://example.com/c.gif\" width=\"45%\" align=\"top\" alt=\"C\">\n"
+                "  <img src=\"https://example.com/d.gif\" width=\"45%\" align=\"top\" alt=\"D\">\n"
+                "</p>\n"));
+        const auto &ml = multi.lines();
+        check(ml.line(1).kind == LiteMark::LineImage && !ml.line(1).skip,
+              "multi-line image first row active");
+        check(ml.line(2).kind == LiteMark::LineImage && ml.line(2).skip,
+              "multi-line image continuation skipped");
+        const QVariantList groupInfos = multi.imageInfos(1);
+        check(groupInfos.size() == 2, "multi-line image group parsed");
+        if (groupInfos.size() == 2) {
+            check(groupInfos.at(1).toMap().value(QStringLiteral("widthPercent")).toDouble() == 45.0,
+                  "multi-line image second width percent");
+            check(groupInfos.at(1).toMap().value(QStringLiteral("src")).toString()
+                      == QStringLiteral("https://example.com/d.gif"),
+                  "multi-line image second src");
+        }
+        check(multi.lineAlign(1) == 1, "multi-line image keeps center align");
+    }
+
+    // 嵌套行内样式：加粗里包链接/代码，内层要按 Markdown 渲染而不是原样显示。
+    {
+        MarkdownLineModel nested;
+        nested.setText(QStringLiteral(
+                "1. **先装 [KB4490628](https://example.com/Search.aspx?q=KB4490628)（SSU）**：正文 `code`。\n"));
+        const QString nestedHtml = nested.lineRichHtml(0);
+        check(nestedHtml.contains(QStringLiteral("<b>")),
+              "nested bold keeps bold");
+        check(nestedHtml.contains(QStringLiteral(
+                  "<a href=\"https://example.com/Search.aspx?q=KB4490628\">KB4490628</a>")),
+              "link nested inside bold rendered");
+        check(!nestedHtml.contains(QStringLiteral("](")),
+              "nested link syntax not left raw");
+        check(nestedHtml.contains(QStringLiteral("<code>code</code>")),
+              "inline code after bold rendered");
+    }
+
     std::fprintf(stderr, "html-compat-test: %s (fails=%d)\n", fails == 0 ? "ok" : "FAIL", fails);
     return fails == 0 ? 0 : 1;
 }

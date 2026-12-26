@@ -93,15 +93,13 @@
 
 ### Windows 7 SP1 64 位补丁（按顺序装）
 
-Windows 7 档位只支持 **64 位**系统。安装 LiteMark 前按下面顺序安装补丁即可，**不需要每步重启**；全部装完后再重启一次（如系统提示需要）再安装 LiteMark。两个较大的补丁文件约 62 MB，仓库不收录，请从微软官方更新目录下载 **x64** 版本：
+Windows 7 仅支持 **64 位**。补丁文件不入库，按下面顺序从微软官方更新目录下载 **Windows 7 x64** 版本安装即可，**无需每步重启**（全部装完后再重启一次）：
 
-1. **先装 [KB4490628](https://www.catalog.update.microsoft.com/Search.aspx?q=KB4490628)（服务堆栈更新 / SSU）**：较新的服务堆栈是后续更新能正常安装的前提；不先装它，后面装 SHA-2 补丁可能失败。在目录里选「Windows 7 x64」的 `windows6.1-kb4490628-x64_*.msu`（约 9.1 MB）。
-2. **再装 [KB4474419](https://www.catalog.update.microsoft.com/Search.aspx?q=KB4474419)（v3，SHA-2 代码签名支持）**：Windows 7 SP1 默认不支持 SHA-2 签名，缺少它会导致新版安装包、系统更新或程序的签名校验失败。在目录里选「Windows 7 x64」的 `windows6.1-kb4474419-v3-x64_*.msu`（约 53.3 MB）。
-3. **按需装 [KB2999226](https://www.catalog.update.microsoft.com/Search.aspx?q=KB2999226)（Universal CRT）**：Qt5 / MSVC 2019 运行库依赖 Universal CRT；如果系统已经通过 VC++ 2015–2022 x64 运行库或系统更新装过，可跳过。
+1. [KB4490628](https://www.catalog.update.microsoft.com/Search.aspx?q=KB4490628)：服务堆栈更新（SSU）
+2. [KB4474419](https://www.catalog.update.microsoft.com/Search.aspx?q=KB4474419)：v3，SHA-2 代码签名支持
+3. [KB2999226](https://www.catalog.update.microsoft.com/Search.aspx?q=KB2999226)：Universal CRT，按需；已装 VC++ 2015–2022 x64 运行库可跳过
 
-> **关于 VC 运行库**：VS 2005 / VC++ 2005 运行库不能替代上面任何补丁。VC++ 2015–2022 x64 运行库（[官方下载说明](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)）最多可能提供 KB2999226 对应的 Universal CRT 部分，但仍不能替代 **KB4490628** 和 **KB4474419**，这两个系统补丁必须按顺序单独安装。
-
-64 位系统请用文件名带 `-x64` 的补丁，例如 `windows6.1-kb4490628-x64_*.msu`、`windows6.1-kb4474419-v3-x64_*.msu`；带 `-x86` 的补丁仅适用于 32 位系统，这里不需要。**暂不支持 32 位系统**：当前所有 Windows 安装包均为 64 位（Qt6 官方也不支持 32 位 Windows），32 位 Windows 7 / 10 / 11 无法运行，需要改用 64 位系统。
+VC 运行库不能替代 KB4490628 / KB4474419；暂不支持 32 位 Windows。
 
 ## 从源码构建
 

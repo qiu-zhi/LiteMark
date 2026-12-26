@@ -58,6 +58,33 @@ bool isImageLine(QStringView t)
     return HtmlCompat::isHtmlImageLine(t.trimmed().toString());
 }
 
+// 只包含裸 <img ...>（可多个）的行，不带 <p>/</p>/<div> 等外壳。
+// 多行 HTML 图片组里第一行渲染成图，后面的裸 <img> 行并入同一排。
+bool isBareHtmlImgLine(QStringView t)
+{
+    const QStringView s = t.trimmed();
+    return s.startsWith(QLatin1String("<img"), Qt::CaseInsensitive) && isImageLine(s);
+}
+
+// 上一物理行是否也是裸 <img> 行。直接看全文，不依赖本次重扫区间从哪行开始
+// （增量编辑只重扫当前块时，仍能判断这一行是图片组的续行）。
+bool previousLineIsBareImage(const QString &text, int lineStart)
+{
+    if (lineStart <= 0 || lineStart > text.size())
+        return false;
+    int end = lineStart;
+    if (end > 0 && text.at(end - 1) == QLatin1Char('\n'))
+        --end;
+    if (end > 0 && text.at(end - 1) == QLatin1Char('\r'))
+        --end;
+    if (end <= 0)
+        return false;
+    const int nl = text.lastIndexOf(QLatin1Char('\n'), end - 1);
+    const int prevStart = nl < 0 ? 0 : nl + 1;
+    const QStringView prev = QStringView(text).mid(prevStart, end - prevStart).trimmed();
+    return isBareHtmlImgLine(prev);
+}
+
 // 单次增量重扫的上限：超过这个行数还没收口，就退化成"扫到文末"。// 2000 行约 5 万字，正常段落 / 列表都在这个量级内结束。
 constexpr int kMaxRescanLines = 2000;
 
@@ -444,8 +471,13 @@ RegionScan classifyRegion(const QString &text, const QVector<Span> &spans, int f
                 r.skip = true;
                 curBlock = openBlock(BlockLinkDef);
             } else if (isImageLine(t)) {
-                // 单独成一个"非折叠"块：图片行自己占一行，不参与列表/表格折叠
+                // 单独成一个"非折叠"块：图片行自己占一行，不参与列表/表格折叠。
+                // 同一 HTML 包装里的多行裸 <img>（README 的 45% 双列图）：
+                // 第一行作为图片行渲染整排，后面的续行设 skip（0 高），
+                // imageInfos 再把续行里的图片并进第一行的并排布局。
                 r.kind = LineImage;
+                if (isBareHtmlImgLine(t) && previousLineIsBareImage(text, sp.start))
+                    r.skip = true;
                 curBlock = openBlock(BlockHtml);
             } else if (t.startsWith(QLatin1Char('<'))
                        && HtmlCompat::isHtmlHrLine(t.toString())) {
@@ -761,10 +793,12 @@ QString MarkdownLines::plainBody(int i) const
     return lineText(i).mid(int(r.markerLen));
 }
 
+static QString renderMarkdownInline(const QString &text);
+
 // 把"已经去掉块标记的正文" + 它的行内片段拼成富文本 HTML。
 // richHtml()（整行）和 tableCellsHtml()（单元格）共用这一段，保证两处的
 // 定界符处理完全一致 —— 表格里 `**x**` / `[a](b)` / `` `c` `` 都能正常出样式。
-static QString inlineHtml(const QString &body, const QVector<InlineSpan> &spans)
+static QString inlineHtmlImpl(const QString &body, const QVector<InlineSpan> &spans)
 {
     if (body.isEmpty())
         return {};
@@ -795,9 +829,11 @@ static QString inlineHtml(const QString &body, const QVector<InlineSpan> &spans)
             inner = body.mid(s.start, s.length);
 
         const QString esc = inner.toHtmlEscaped();
-        // 除代码外，行内片段里也可能夹着基本 HTML 标签（比如 **粗体 <u>x</u>**）。
+        // 代码片段内不解析任何标记；其余片段递归解析嵌套格式：
+        // 常见写法 `**先装 [KB…](url)（说明）**` 里链接套在加粗内，
+        // 之前只扫顶层片段，内层 Markdown 链接会原样显示成字面量。
         const QString richInner = (s.style & SpanCode) ? esc
-                                                       : HtmlCompat::renderInline(inner);
+                                                       : renderMarkdownInline(inner);
         if (s.style & SpanCode)
             out += QStringLiteral("<code>") + esc + QStringLiteral("</code>");
         else if (s.style & SpanUnderline)
@@ -819,6 +855,21 @@ static QString inlineHtml(const QString &body, const QVector<InlineSpan> &spans)
     }
     out += HtmlCompat::renderInline(body.mid(pos));
     return out;
+}
+
+static QString renderMarkdownInline(const QString &text)
+{
+    if (text.isEmpty())
+        return {};
+    const QVector<InlineSpan> spans = scanInlineSpans(text);
+    if (spans.isEmpty())
+        return HtmlCompat::renderInline(text);
+    return inlineHtmlImpl(text, spans);
+}
+
+static QString inlineHtml(const QString &body, const QVector<InlineSpan> &spans)
+{
+    return inlineHtmlImpl(body, spans);
 }
 
 QString MarkdownLines::richHtml(int i) const

@@ -1247,6 +1247,26 @@ ImageSpec parseImageSpec(const QString &line)
     return specs.isEmpty() ? ImageSpec() : specs.first();
 }
 
+// 图片行的全部图片：本行 + 紧随的裸 <img> 续行（多行 HTML 图片组）。
+// 续行在行模型里是 skip=true 的 LineImage，预览高度为 0，由本行并排绘制。
+QVector<ImageSpec> parseImageLineSpecs(const MarkdownLines &lines, int line)
+{
+    QVector<ImageSpec> out;
+    if (line < 0 || line >= lines.lineCount())
+        return out;
+    const LineRecord &r = lines.line(line);
+    if (r.kind != LineImage || r.skip)
+        return out;
+    out = parseImageSpecs(lines.lineText(line));
+    for (int j = line + 1; j < lines.lineCount(); ++j) {
+        const LineRecord &rj = lines.line(j);
+        if (rj.kind != LineImage || !rj.skip)
+            break;
+        out += parseImageSpecs(lines.lineText(j));
+    }
+    return out;
+}
+
 // 这一行是不是在代码里（围栏块 / 缩进代码块）。
 // 代码段里写 "> " 只是代码文本，不会变成引用 —— 行级格式在代码里一律不生效，
 // 与其写个看着像标记、实际没用的前缀，不如什么都不做。
@@ -1278,9 +1298,10 @@ QVariantMap MarkdownLineModel::imageInfo(int line) const
     if (line < 0 || line >= m_lines.lineCount())
         return m;
     const LineRecord &r = m_lines.line(line);
-    if (r.kind != LineImage)
+    if (r.kind != LineImage || r.skip)
         return m;
-    const ImageSpec spec = parseImageSpec(m_lines.lineText(line));
+    const QVector<ImageSpec> specs = parseImageLineSpecs(m_lines, line);
+    const ImageSpec spec = specs.isEmpty() ? ImageSpec() : specs.first();
     m.insert(QStringLiteral("src"), spec.url);
     m.insert(QStringLiteral("url"), resolveUrl(spec.url).toString());
     m.insert(QStringLiteral("width"), spec.width);
@@ -1298,9 +1319,9 @@ QVariantList MarkdownLineModel::imageInfos(int line) const
     if (line < 0 || line >= m_lines.lineCount())
         return out;
     const LineRecord &r = m_lines.line(line);
-    if (r.kind != LineImage)
+    if (r.kind != LineImage || r.skip)
         return out;
-    const QVector<ImageSpec> specs = parseImageSpecs(m_lines.lineText(line));
+    const QVector<ImageSpec> specs = parseImageLineSpecs(m_lines, line);
     out.reserve(specs.size());
     for (const ImageSpec &spec : specs) {
         QVariantMap m;
