@@ -258,6 +258,7 @@ void VirtualPaintItem::connectModel()
             emit contentYChanged();
         emit countChanged();
         emit totalChanged();
+        requestPreseed();
     });
     m_connText = connect(m_model, &MarkdownLineModel::textChanged, this, [this] {
         // 和编辑栏同一口径：文本一变只清排版缓存，**不清高度表**。
@@ -296,6 +297,7 @@ void VirtualPaintItem::connectModel()
     });
     m_ledger.setCount(m_model->count());
     syncTocModel();
+    requestPreseed();
 }
 
 // 预览目录块与侧栏目录列表共用同一个延迟加载模型：这里只保留一份只读快照，
@@ -454,6 +456,7 @@ void VirtualPaintItem::setColWidth(qreal v)
     m_colWidth = v;
     clearLayoutCache();
     m_ledger.reset();
+    requestPreseed();
     invalidateFrame();
     emit colWidthChanged();
     emit totalChanged();
@@ -546,7 +549,16 @@ void VirtualPaintItem::setPadBottom(int v)
     void VirtualPaintItem::set##prop(const decltype(member) &v) { \
         if (member == v) return; member = v; clearLayoutCache(); invalidateFrame(); \
         emit themeChanged(); emit totalChanged(); }
-SET_THEME(PreviewFamily, m_previewFamily, themeChanged)
+void VirtualPaintItem::setPreviewFamily(const QString &v)
+{
+    if (m_previewFamily == v) return;
+    m_previewFamily = v;
+    clearLayoutCache();
+    requestPreseed();
+    invalidateFrame();
+    emit themeChanged();
+    emit totalChanged();
+}
 SET_THEME(EditorFamily, m_editorFamily, themeChanged)
 SET_THEME(Ink, m_ink, themeChanged)
 SET_THEME(Ink2, m_ink2, themeChanged)
@@ -562,6 +574,7 @@ void VirtualPaintItem::setBaseSize(int v)
     if (m_baseSize == v || v <= 0) return;
     m_baseSize = v; clearLayoutCache(); invalidateFrame();
     m_ledger.setListAvg(qMax(16.0, m_baseSize * m_lineSpacing));
+    requestPreseed();
     emit themeChanged(); emit totalChanged();
 }
 void VirtualPaintItem::setLineSpacing(qreal v)
@@ -570,6 +583,7 @@ void VirtualPaintItem::setLineSpacing(qreal v)
     if (qFuzzyCompare(m_lineSpacing, c)) return;
     m_lineSpacing = c; clearLayoutCache(); invalidateFrame();
     m_ledger.setListAvg(qMax(16.0, m_baseSize * m_lineSpacing));
+    requestPreseed();
     emit lineSpacingChanged(); emit totalChanged();
 }
 void VirtualPaintItem::setFrozen(bool v)
@@ -577,6 +591,68 @@ void VirtualPaintItem::setFrozen(bool v)
     if (m_ledger.frozen() == v) return;
     m_ledger.setFrozen(v);
     emit frozenChanged();
+}
+
+void VirtualPaintItem::requestPreseed()
+{
+    if (m_preseedQueued || !m_model)
+        return;
+    m_preseedQueued = true;
+    QMetaObject::invokeMethod(this, [this] {
+        m_preseedQueued = false;
+        preseedHeights();
+    }, Qt::QueuedConnection);
+}
+
+void VirtualPaintItem::preseedHeights()
+{
+    if (!m_model || m_colWidth <= 0 || !isVisible() || width() <= 0)
+        return;
+    const int n = m_model->count();
+    if (n <= 0)
+        return;
+    // 小文档（多数 README / 笔记）整篇先排一遍：两百多行实测几毫秒。
+    // 整条高度账一开始就是实测值，滚动时行坐标、总高不再随"滚到哪量到哪"变化，
+    // Mermaid 图块虚高、空行 / 隐藏行为 0 这些大起大落都提前消化掉。
+    // 再大的文档不逐行建 QTextDocument（会拖慢打开），只预置确定高度与重块行。
+    static constexpr int kFullPreseedRows = 2000;
+    static constexpr int kScanPreseedRows = 60000;
+    if (n <= kFullPreseedRows) {
+        for (int i = 0; i < n; ++i)
+            layout(i);
+    } else if (n <= kScanPreseedRows) {
+        for (int i = 0; i < n; ++i) {
+            const LineRecord rec = m_model->lineRecord(i);
+            if (m_model->lineHidden(i)) {
+                m_ledger.report(i, 0);
+                continue;
+            }
+            if (rec.skip) {
+                m_ledger.report(i, blankSeparatesCode(i) ? kCodeGapBlank : 0);
+                continue;
+            }
+            if (rec.kind == LineFenceOpen && mermaidFenceActive(i)) {
+                layout(i);
+                continue;
+            }
+            if ((rec.kind == LineFenceBody || rec.kind == LineFenceClose)
+                    && mermaidLineHidden(i)) {
+                m_ledger.report(i, 0);
+                continue;
+            }
+            if (rec.kind == LineImage) {
+                layout(i);
+                continue;
+            }
+            const qreal fixed = heightForKind(i);
+            if (fixed >= 0)
+                m_ledger.report(i, fixed);
+        }
+    } else {
+        return;
+    }
+    invalidateFrame();
+    emit totalChanged();
 }
 
 void VirtualPaintItem::relayoutMermaidFences()
@@ -609,6 +685,7 @@ void VirtualPaintItem::setShowImages(bool v)
     m_showImages = v;
     clearLayoutCache();
     relayoutMermaidFences();
+    requestPreseed();
     invalidateFrame();
     emit showImagesChanged();
     emit totalChanged();
@@ -620,6 +697,7 @@ void VirtualPaintItem::setShowMermaid(bool v)
     m_showMermaid = v;
     clearLayoutCache();
     relayoutMermaidFences();
+    requestPreseed();
     invalidateFrame();
     emit showMermaidChanged();
     emit totalChanged();

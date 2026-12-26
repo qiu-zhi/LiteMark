@@ -11,10 +11,19 @@
     powershell -ExecutionPolicy Bypass -File package\tools\capture-pages.ps1 -Pages 3
 #>
 param(
-    [string]$Exe = "D:\Projects\zcode-projects\LiteMark\package\build\out\LiteMark-Setup-0.1.1.exe",
-    [string]$OutDir = "D:\Projects\zcode-projects\LiteMark\package\build\shots",
+    [string]$Exe = "",
+    [string]$OutDir = "",
     [int]$Pages = 3
 )
+
+$Repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+if (-not $Exe) {
+    $cand = Get-ChildItem (Join-Path $Repo "package\build\out") -Filter "LiteMark-Setup-*.exe" `
+        -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not $cand) { throw "未找到安装包：请先打包或用 -Exe 指定" }
+    $Exe = $cand.FullName
+}
+if (-not $OutDir) { $OutDir = Join-Path $Repo "package\build\shots" }
 
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms

@@ -80,8 +80,11 @@ Item {
     readonly property real scrollMax: canvas.scrollMax
     readonly property bool scrollable: canvas.scrollMax > 0
     readonly property int firstLine: canvas.rowAtY(canvas.contentY)
-    readonly property bool atTop: canvas.contentY <= 0.5
-    readonly property bool atBottom: scrollMax <= 0 || canvas.contentY >= scrollMax - 0.5
+    // 不可滚动（内容不足一屏 / 高度表还没建好）一律按"在顶部"处理，
+    // 不能算"到底"：启动时高度表还是 0，若 atBottom 为真会把锚点设成末行，
+    // 联动把预览直接推到文末（首次打开预览停在底部）。
+    readonly property bool atTop: scrollMax <= 0.5 || canvas.contentY <= 0.5
+    readonly property bool atBottom: scrollMax > 0.5 && canvas.contentY >= scrollMax - 0.5
     // 视口内大致能放下几行（联动自检 / 光标可见性判定用）：按实测均值估。
     readonly property real visibleLines: Math.max(1, (height - padTop - padBottom)
                                                   / Math.max(1, canvas.measuredAvg()))
@@ -888,6 +891,9 @@ Item {
     // 再滚一次等于把"用户看到的位置"和"命中用的位置"拆开（墨水屏刷新慢时尤其明显）。
     function ensureCaretVisible(line, soft) {
         if (line < 0) return;
+        // 首帧前视口高度还是 0：此时按 bottom > 0 去"露出光标"会把首行直接滚出视口
+        // （启动后编辑栏无端停在 53px 处）。等视口有真实高度再处理。
+        if (canvas.viewportH <= 0.5) return;
         // 软换行的行可能有好几百像素高：只保证**光标所在视觉行**在视口里，
         // 不能按整行外框判断。以前外框顶被贴底视图裁掉一点，PageDown 刚钉底
         // 就被这里当成"看不见"往上滚，一页页按到底就反复回弹（钉底又被解除）。

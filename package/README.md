@@ -6,43 +6,63 @@
 
 | 档位 | 编译器 / 构建目录 | 安装器 | 产物 | 目标系统 |
 | --- | --- | --- | --- | --- |
-| `qt6`（默认） | Qt 6.12 MinGW（`build\`） | QtIFW 4.11 | `LiteMark-Setup-<版本>.exe` | Win10 1809+ / Win11 |
-| `qt5` | Qt 5.15.2 MSVC 2019 64 位（`build-qt5\`） | QtIFW 3.2.2 | `LiteMark-Setup-<版本>-win7.exe` | Win7 SP1+ / Win8 / Win10 / Win11 |
+| `qt6`（默认） | Qt 6.12 MinGW 64 位（`build\`） | QtIFW 4.11 | `LiteMark-Setup-<版本>.exe` | Windows 10 1809+ / Windows 11（64 位） |
+| `qt5` | Qt 5.15.2 MSVC 2019 64 位（`build-qt5\`） | QtIFW 3.2.2 | `LiteMark-Setup-<版本>-win7.exe` | Windows 7 SP1 / Windows 8 / Windows 10 / Windows 11（仅 64 位） |
 
 - Qt5 档位配置时加 `-DLITEMARK_USE_QT5=ON`，两档共用同一份源码。
 - **Win7 档位必须使用 QtIFW 3.2.2**：QtIFW 4.x 的 installerbase 依赖 Win8+ API（`GetPointerFrameTouchInfoHistory`），在 Win7 上无法启动。
-- Win7 SP1 需提前安装补丁：`KB4490628`（服务堆栈更新）、`KB4474419`（v3，SHA-2 代码签名支持）、`KB2999226`（Universal CRT）。
+- **所有 Windows 安装包均为 64 位**；Qt6 官方不支持 32 位 Windows，当前 Win7 档位也只有 Qt 5.15 MSVC 2019 64 位构建，32 位系统无法运行。
 - 版本号取自根目录 `CMakeLists.txt` 的 `project(LiteMark VERSION ...)`。
+
+### Windows 7 SP1 64 位补丁（按顺序安装）
+
+Windows 7 档位只支持 **Windows 7 SP1 64 位**。首次安装 LiteMark 前请按以下顺序补齐补丁，每装一个按系统提示重启。补丁文件（约 62 MB）不随仓库提交，请从微软官方更新目录下载 **x64** 版本：
+
+1. **先装 [KB4490628](https://www.catalog.update.microsoft.com/Search.aspx?q=KB4490628)（服务堆栈更新 / SSU）**：为后续更新提供较新的服务堆栈；不先装它，再装 SHA-2 更新可能失败。选择「Windows 7 x64」的 `windows6.1-kb4490628-x64_*.msu`（约 9.1 MB）。
+2. **再装 [KB4474419](https://www.catalog.update.microsoft.com/Search.aspx?q=KB4474419)（v3，SHA-2 代码签名支持）**：Windows 7 SP1 默认缺少 SHA-2 签名支持，缺少它会导致新版安装包、系统更新或程序的签名校验失败。选择「Windows 7 x64」的 `windows6.1-kb4474419-v3-x64_*.msu`（约 53.3 MB）。
+3. **最后按需装 [KB2999226](https://www.catalog.update.microsoft.com/Search.aspx?q=KB2999226)（Universal CRT）**：Qt5 / MSVC 2019 运行库依赖 Universal CRT；若系统已安装 VC++ 2015–2022 x64 运行库或已通过系统更新获得，可跳过。
+
+说明：
+
+- **VC 运行库不能替代系统补丁**：VS 2005 / VC++ 2005 运行库对这几个补丁都无效；VC++ 2015–2022 x64 运行库最多只能覆盖 KB2999226 对应的 Universal CRT 部分，仍替代不了 **KB4490628**（服务堆栈更新）和 **KB4474419**（SHA-2 签名支持），这两个补丁必须按顺序单独安装。
+- 64 位系统请下载文件名带 `-x64` 的补丁；带 `-x86` 的补丁仅适用于 32 位系统，这里不需要。
+- 32 位 Windows 7 没有对应安装包；如需支持，需要单独准备 Qt 5.15 的 32 位工具链、32 位 OpenSSL / QtIFW 重新构建，且 32 位进程地址空间有限，大文件能力会明显受限。
 
 ## Windows 安装包
 
-前置环境（脚本默认路径，可用参数覆盖）：
+前置环境：
 
 - Qt 6 档位：Qt 6.12 MinGW 64 位、QtIFW 4.11。
 - Qt 5 档位：Qt 5.15.2 MSVC 2019 64 位、QtIFW 3.2.2、VS 2022 Build Tools（提供 MSVC CRT 运行库）。
 - Python（仅重新生成安装器素材时需要）；`cmake`、`ninja` 在 `PATH` 中。
 
+> 仓库不包含任何本机绝对路径。Qt 与 QtIFW 可以安装在任何目录，打包时用
+> `-QtBin`（Qt 的 `bin` 目录）和 `-IfwDir`（QtIFW 根目录）指定实际位置；
+> 下面占位符均替换为本机安装路径：`<Qt6>` = Qt6 安装根目录（其下为
+> `6.12.0\mingw_64`、`6.12.0\android_arm64_v8a`），`<Qt5>` = Qt5 安装根目录
+> （其下为 `5.15.2\msvc2019_64`），`<QtIFW4>` / `<QtIFW3>` = QtIFW 4.11 / 3.2.2 根目录。
+
 ```powershell
 # Qt6 档位（Win10/11）完整流程：编译 → windeployqt → 组装 QtIFW 工程 → 生成安装包
-powershell -ExecutionPolicy Bypass -File package\build-installer.ps1
+powershell -ExecutionPolicy Bypass -File package\build-installer.ps1 `
+    -QtBin "<Qt6>\6.12.0\mingw_64\bin" -IfwDir "<QtIFW4>"
 
 # 已编译，只重新打包
-powershell -ExecutionPolicy Bypass -File package\build-installer.ps1 -SkipBuild
+powershell -ExecutionPolicy Bypass -File package\build-installer.ps1 -SkipBuild `
+    -QtBin "<Qt6>\6.12.0\mingw_64\bin" -IfwDir "<QtIFW4>"
 
-# Qt5 档位（Win7 通用包）：先在 vcvars64 环境中 cmake --build build-qt5，再跳过编译打包
-powershell -ExecutionPolicy Bypass -File package\build-installer.ps1 -Profile qt5 -SkipBuild
+# Qt5 档位（Win7 SP1 64 位通用包）：先在 vcvars64 环境中 cmake --build build-qt5，再跳过编译打包
+powershell -ExecutionPolicy Bypass -File package\build-installer.ps1 -Profile qt5 -SkipBuild `
+    -QtBin "<Qt5>\5.15.2\msvc2019_64\bin" -IfwDir "<QtIFW3>"
 
 # 便携版（解压即用，不写注册表）
-powershell -ExecutionPolicy Bypass -File package\build-portable.ps1
-powershell -ExecutionPolicy Bypass -File package\build-portable.ps1 -Profile qt5
+powershell -ExecutionPolicy Bypass -File package\build-portable.ps1 `
+    -QtBin "<Qt6>\6.12.0\mingw_64\bin"
+powershell -ExecutionPolicy Bypass -File package\build-portable.ps1 -Profile qt5 `
+    -QtBin "<Qt5>\5.15.2\msvc2019_64\bin"
 ```
 
 可用参数：`-Profile qt6|qt5`、`-Version`、`-BuildDir`、`-QtBin`、`-IfwDir`、`-SkipBuild`（`build-installer.ps1`）；`build-portable.ps1` 支持 `-Profile`、`-Version`、`-BuildDir`、`-QtBin`、`-SkipBuild`。
-
-默认工具路径：
-
-- Qt6：`D:\Qt6-12\6.12.0\mingw_64\bin`，QtIFW：`D:\Qt6-12\Tools\QtInstallerFramework\4.11`
-- Qt5：`D:\Qt\5.15.2\msvc2019_64\bin`，QtIFW：`D:\Qt\Tools\QtInstallerFramework\3.2.2`
 
 产物：
 
@@ -64,20 +84,23 @@ powershell -ExecutionPolicy Bypass -File package\build-portable.ps1 -Profile qt5
 
 前置环境：
 
-- Qt for Android arm64-v8a（默认 `D:\Qt6-12\6.12.0\android_arm64_v8a`）与 Qt Host（默认 `D:\Qt6-12\6.12.0\mingw_64`）。
-- JDK 17+、Android SDK（需 `build-tools` 37.0.0 / 36.0.0 / 34.0.0 之一）、Ninja；`cmake`、`ninja` 在 `PATH` 中。
+- Qt for Android arm64-v8a 与对应的桌面 Qt Host（分别用 `-QtAndroidDir`、`-QtHostDir` 指定，对应 `<Qt6>\6.12.0\android_arm64_v8a` 与 `<Qt6>\6.12.0\mingw_64`）。
+- JDK 17+（可用 `JAVA_HOME` 或 `-JavaHome` 指定）、Android SDK（需 `build-tools` 37.0.0 / 36.0.0 / 34.0.0 之一；可用 `ANDROID_SDK_ROOT` / `ANDROID_HOME` 或 `-AndroidSdk` 指定）、Ninja；`cmake`、`ninja` 在 `PATH` 中。
 - OpenSSL 3：`<AndroidSdk>\android_openssl\ssl_3\arm64-v8a\` 下的 `libssl_3.so` / `libcrypto_3.so`（可通过 `OPENSSL_ROOT_DIR` 指定），随 APK 打包以支持 HTTPS。
 
 ```powershell
 # 本机调试 / 覆盖测试：使用 Android debug.keystore 签名（产物带 -debugsigned）
-powershell -ExecutionPolicy Bypass -File package\build-android.ps1 -DebugSigning
+powershell -ExecutionPolicy Bypass -File package\build-android.ps1 -DebugSigning `
+    -QtAndroidDir "<Qt6>\6.12.0\android_arm64_v8a" -QtHostDir "<Qt6>\6.12.0\mingw_64"
 
 # 正式分发：必须提供正式 keystore（不加 -DebugSigning 且缺 keystore 会拒绝打包）
 powershell -ExecutionPolicy Bypass -File package\build-android.ps1 `
+    -QtAndroidDir "<Qt6>\6.12.0\android_arm64_v8a" -QtHostDir "<Qt6>\6.12.0\mingw_64" `
     -Keystore android\release.keystore -Alias litemark
 
 # 只重跑部署 / 签名阶段
-powershell -ExecutionPolicy Bypass -File package\build-android.ps1 -DebugSigning -SkipBuild
+powershell -ExecutionPolicy Bypass -File package\build-android.ps1 -DebugSigning -SkipBuild `
+    -QtAndroidDir "<Qt6>\6.12.0\android_arm64_v8a" -QtHostDir "<Qt6>\6.12.0\mingw_64"
 ```
 
 - 常用参数：`-BuildDir`（默认 `build-android`）、`-StageDir`、`-OutputDir`（默认 `build-android\out`）、`-VersionCode`、`-VersionName`、`-Abi`、`-QtAndroidDir`、`-QtHostDir`、`-AndroidSdk`、`-JavaHome`、`-Keystore`、`-Alias`、`-StorePass`、`-KeyPass`、`-KeystoreProps`、`-DebugSigning`、`-SkipBuild`。

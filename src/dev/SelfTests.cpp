@@ -4943,8 +4943,14 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
 #else
             if (auto *ctl = LiteMark::AppController::instance()) {
 #endif
-                const QUrl src = QUrl::fromLocalFile(
-                        QStringLiteral("D:/Projects/zcode-projects/LiteMark/qml/icons/app_icon.png"));
+                // 用资源里的应用图标：自检不依赖源码目录在本机的绝对位置
+                QString resIcon = QStringLiteral(":/qml/icons/app_icon.png");
+                if (!QFile::exists(resIcon))
+                    resIcon = QStringLiteral(":/qt/qml/LiteMark/qml/icons/app_icon.png");
+                const QString srcPath = QDir::tempPath() + QStringLiteral("/litemark-img-test-src.png");
+                QFile::remove(srcPath);
+                QFile::copy(resIcon, srcPath);
+                const QUrl src = QUrl::fromLocalFile(srcPath);
                 const bool copied = ctl->copyImage(src);
                 const bool clipOk = !QGuiApplication::clipboard()->image().isNull();
                 const QString out = QDir::tempPath() + QStringLiteral("/litemark-img-test.png");
@@ -4952,6 +4958,7 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
                 const bool saved = ctl->saveImageAs(src, QUrl::fromLocalFile(out));
                 const bool fileOk = QFileInfo::exists(out);
                 QFile::remove(out);
+                QFile::remove(srcPath);
                 std::fprintf(stderr, "image-menu: copy=%s clip=%s save=%s file=%s %s\n",
                              copied ? "ok" : "FAIL", clipOk ? "ok" : "FAIL",
                              saved ? "ok" : "FAIL", fileOk ? "ok" : "FAIL",

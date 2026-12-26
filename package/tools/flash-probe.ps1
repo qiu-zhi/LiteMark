@@ -3,9 +3,17 @@
     启动瞬间：记录安装器窗口句柄变化 + 所有新进程的父进程链。
 #>
 param(
-    [string]$Exe = "D:\Projects\zcode-projects\LiteMark\package\build\out\LiteMark-Setup-0.1.1.exe",
+    [string]$Exe = "",
     [int]$Milliseconds = 6000
 )
+
+$Repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+if (-not $Exe) {
+    $cand = Get-ChildItem (Join-Path $Repo "package\build\out") -Filter "LiteMark-Setup-*.exe" `
+        -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not $cand) { throw "未找到安装包：请先打包或用 -Exe 指定" }
+    $Exe = $cand.FullName
+}
 
 $before = @{}
 foreach ($p in [System.Diagnostics.Process]::GetProcesses()) { $before[$p.Id] = $true }

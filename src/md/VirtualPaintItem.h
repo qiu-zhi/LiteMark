@@ -139,6 +139,10 @@ public:
     // 行号 ⇄ 像素（记账坐标系，含 padTop）。小数行号支持。
     Q_INVOKABLE qreal yOfRow(qreal l) const { return m_ledger.yOfRow(l); }
     Q_INVOKABLE qreal rowAtY(qreal y) const { return m_ledger.rowAtY(y); }
+    // 行高预置（打开文档 / 改版心 / 字体 / 显示开关后调用，合并到下一轮事件循环执行）：
+    // 小文档整篇先量一遍行高，大文档只预置确定高度与重块行。否则整篇按统一估值，
+    // 滚到哪量到哪、总高和行坐标边滚边变，拖滚动条时内容会一跳一跳。
+    Q_INVOKABLE void requestPreseed();
     Q_INVOKABLE void snapshot() { m_ledger.snapshot(); }
     Q_INVOKABLE void reset() { m_ledger.reset(); clearLayoutCache(); invalidateFrame(); }
     Q_INVOKABLE qreal measuredAvg() const { return m_ledger.measuredAvg(); }
@@ -278,6 +282,7 @@ private:
     // 拿着悬空引用。和 EditorCanvasItem 同一套加锁双检模式。
     LineLayout layout(int line) const;
     void clearLayoutCache() const;
+    void preseedHeights();
     quint64 signature(int line) const;
     void invalidateFrame();
     void renderFrame() const;
@@ -423,6 +428,7 @@ private:
     // 钉底意图：scrollToEnd / 联动推到末行时置真；总高随实测增长时把 contentY
     // 跟到新上限；用户向上滚（setContentY 收到更小的值）时清掉。
     bool m_pinEnd = false;
+    bool m_preseedQueued = false;
     bool m_showImages = true;
     bool m_showMermaid = true;
 };

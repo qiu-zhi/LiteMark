@@ -26,8 +26,9 @@ param(
     # 打包档位：qt6（Win10/11）| qt5（Win7 及以上的通用包）
     [ValidateSet("qt6", "qt5")]
     [string]$Profile = "qt6",
-    # 留空 = 按 Profile 用默认值；也可显式传 -QtBin / -IfwDir / -BuildDir 覆盖
+    # Qt 的 bin 目录（必填，用 -QtBin 指定）
     [string]$QtBin = "",
+    # QtIFW 根目录（必填，用 -IfwDir 指定）
     [string]$IfwDir = "",
     [string]$BuildDir = "",
     [switch]$SkipBuild
@@ -40,12 +41,10 @@ $IsQt5 = ($Profile -eq "qt5")
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Repo = (Resolve-Path (Join-Path $Here "..")).Path
 if (-not $QtBin) {
-    $QtBin = if ($IsQt5) { "D:\Qt\5.15.2\msvc2019_64\bin" }
-             else        { "D:\Qt6-12\6.12.0\mingw_64\bin" }
+    throw "缺少 -QtBin：请指定 Qt 的 bin 目录（如 <Qt安装目录>\6.12.0\mingw_64\bin 或 5.15.2\msvc2019_64\bin）"
 }
 if (-not $IfwDir) {
-    $IfwDir = if ($IsQt5) { "D:\Qt\Tools\QtInstallerFramework\3.2.2" }
-              else        { "D:\Qt6-12\Tools\QtInstallerFramework\4.11" }
+    throw "缺少 -IfwDir：请指定 Qt Installer Framework 根目录"
 }
 if (-not $BuildDir) { $BuildDir = Join-Path $Repo $(if ($IsQt5) { "build-qt5" } else { "build" }) }
 $BuildDir = (Resolve-Path $BuildDir).Path

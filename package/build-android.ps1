@@ -32,8 +32,8 @@ param(
     [string]$BuildDir = "",
     [string]$StageDir = "",
     [string]$OutputDir = "",
-    [string]$QtAndroidDir = "D:\Qt6-12\6.12.0\android_arm64_v8a",
-    [string]$QtHostDir = "D:\Qt6-12\6.12.0\mingw_64",
+    [string]$QtAndroidDir = "",
+    [string]$QtHostDir = "",
     [string]$AndroidSdk = "",
     [string]$JavaHome = "",
     [string]$Abi = "arm64-v8a",
@@ -55,6 +55,14 @@ if (-not $BuildDir)      { $BuildDir = Join-Path $Repo "build-android" }
 if (-not $StageDir)      { $StageDir = Join-Path $BuildDir "android-release-stage" }
 if (-not $OutputDir)     { $OutputDir = Join-Path $BuildDir "out" }
 if (-not $KeystoreProps) { $KeystoreProps = Join-Path $Repo "android\keystore.properties" }
+if (-not $QtAndroidDir) { $QtAndroidDir = $env:LITEMARK_QT_ANDROID_DIR }
+if (-not $QtHostDir) { $QtHostDir = $env:LITEMARK_QT_HOST_DIR }
+if (-not $QtAndroidDir -or -not (Test-Path $QtAndroidDir)) {
+    throw "缺少 Qt for Android 构建目录：请用 -QtAndroidDir 指定（如 <Qt安装目录>\6.12.0\android_arm64_v8a）"
+}
+if (-not $QtHostDir -or -not (Test-Path $QtHostDir)) {
+    throw "缺少 Qt Host 目录：请用 -QtHostDir 指定（如 <Qt安装目录>\6.12.0\mingw_64）"
+}
 
 function Resolve-FullPath([string]$p) { return [System.IO.Path]::GetFullPath($p) }
 function ConvertTo-Fwd([string]$p) { return ($p -replace '\\', '/') }
@@ -73,7 +81,9 @@ if (-not $AndroidSdk) {
         if ($line) { $AndroidSdk = ($line -replace '^\s*sdk\.dir\s*=\s*', '') -replace '\\:', ':' -replace '\\\\', '\' }
     }
 }
-if (-not $AndroidSdk) { $AndroidSdk = "D:\Android\Sdk" }
+if (-not $AndroidSdk) {
+    throw "未找到 Android SDK：请设置 ANDROID_SDK_ROOT / ANDROID_HOME，或用 -AndroidSdk 指定"
+}
 $AndroidSdk = Resolve-FullPath $AndroidSdk
 if (-not (Test-Path (Join-Path $AndroidSdk "build-tools"))) {
     throw "Android SDK build-tools 不存在：$AndroidSdk\build-tools（请用 -AndroidSdk 指定正确路径）"
@@ -103,8 +113,12 @@ if (-not $JavaHome) {
         $reg = Get-ItemProperty -Path "HKLM:\SOFTWARE\JavaSoft\JDK" -ErrorAction SilentlyContinue
         if ($reg -and $reg.JavaHome -and (Test-Path (Join-Path $reg.JavaHome "bin\java.exe"))) {
             $JavaHome = $reg.JavaHome
-        } elseif (Test-Path "D:\Program Files\Java\jdk-23\bin\java.exe") {
-            $JavaHome = "D:\Program Files\Java\jdk-23"
+        } else {
+            $javaCmd = Get-Command java.exe -ErrorAction SilentlyContinue
+            if ($javaCmd) {
+                $cand = Split-Path -Parent (Split-Path -Parent $javaCmd.Source)
+                if (Test-Path (Join-Path $cand "bin\javac.exe")) { $JavaHome = $cand }
+            }
         }
     }
 }

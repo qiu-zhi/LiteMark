@@ -33,6 +33,11 @@ Item {
     readonly property int count: paint.count
     readonly property bool hasSelection: paint.hasSelection
 
+    // 文档 / 版心 / 字体就绪后先把行高账预置一遍（打开小文档时整篇量完），
+    // 避免滚动过程中边量边改总高导致内容与滚动条抖动。
+    onVisibleChanged: if (visible) paint.requestPreseed()
+    Component.onCompleted: if (visible) paint.requestPreseed()
+
     // ---- 主题 / 字体注入 ----
     // 三段式的"文字层"：极性只看 Tokens.effectiveDark（遮罩），不再各看各的
     // pageBgDark —— 那正是"配了底色、切主题没反应"的来源。
@@ -723,8 +728,11 @@ Item {
     }
     onFirstLineFChanged: { refreshViewTop(); refreshAnchor(); root.lineScrolled(); }
 
-    readonly property bool atTop: paint.contentY <= 0.5
-    readonly property bool atBottom: root.count <= 0 || paint.contentY >= scrollMax - 0.5
+    // 不可滚动时按"在顶部"处理（滑块在顶、进度 0），不能判成到底：
+    // 高度表冷启动时总高为 0，判成到底会让滑块初始贴在底部。
+    readonly property bool atTop: scrollMax <= 0.5 || paint.contentY <= 0.5
+    readonly property bool atBottom: scrollMax > 0.5 && root.count > 0
+                                    && paint.contentY >= scrollMax - 0.5
     onAtBottomChanged: refreshAnchor()
 
     // contentY 变化 → 刷新首行 / 锚点 / 记录移动时间
