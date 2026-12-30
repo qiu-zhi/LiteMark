@@ -1949,7 +1949,16 @@ ApplicationWindow {
     Shortcut {
         sequence: "Ctrl+H"
         context: Qt.ApplicationShortcut
+        // macOS 上 Ctrl+H 会被映射为 Command+H（系统隐藏应用），不占用。
+        enabled: Qt.platform.os !== "osx"
         onActivated: app.toggleFind()
+    }
+    // macOS 习惯：Cmd+, 打开设置（Qt 在 macOS 把 Ctrl 映射为 Command）。
+    Shortcut {
+        sequence: "Ctrl+,"
+        context: Qt.ApplicationShortcut
+        enabled: Qt.platform.os === "osx"
+        onActivated: app.openSettings()
     }
     Shortcut {
         sequence: "Ctrl+Shift+V"

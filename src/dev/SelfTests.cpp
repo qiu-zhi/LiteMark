@@ -3342,7 +3342,8 @@ int runUpdateTest()
     const QStringList assetNames = {
         QStringLiteral("LiteMark-Setup-%1.exe").arg(nextVer),
         QStringLiteral("LiteMark-Setup-%1-win7.exe").arg(nextVer),
-        QStringLiteral("LiteMark-%1-arm64-release.apk").arg(nextVer)
+        QStringLiteral("LiteMark-%1-arm64-release.apk").arg(nextVer),
+        QStringLiteral("LiteMark-%1-macos-universal.zip").arg(nextVer)
     };
 
     // assetMode: 0=正常 API url + 有效 digest；1=无 digest 但有 SHA256SUMS；2=无 digest 无 SHA256SUMS；
@@ -3624,6 +3625,10 @@ int runUpdateTest()
     assetOk = asset.endsWith(QLatin1String(".exe"))
             && !asset.contains(QLatin1String("win7"));
 #  endif
+#elif defined(Q_OS_MACOS)
+    assetOk = asset.endsWith(QLatin1String(".zip"))
+            && asset.contains(QLatin1String("macos"))
+            && asset.contains(QLatin1String("universal"));
 #else
     assetOk = true;
 #endif
@@ -5032,6 +5037,8 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
                             const QString base = QStringLiteral("http://127.0.0.1:%1").arg(sock->localPort());
 #if defined(LITEMARK_QT_MAJOR) && LITEMARK_QT_MAJOR == 5
                             const QString assetFile = QStringLiteral("LiteMark-Setup-9.9.9-win7.exe");
+#elif defined(Q_OS_MACOS)
+                            const QString assetFile = QStringLiteral("LiteMark-9.9.9-macos-universal.zip");
 #else
                             const QString assetFile = QStringLiteral("LiteMark-Setup-9.9.9.exe");
 #endif
@@ -5211,6 +5218,8 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
                         if (path.contains(QStringLiteral("releases/latest"))) {
 #if defined(LITEMARK_QT_MAJOR) && LITEMARK_QT_MAJOR == 5
                             const QString fn = QStringLiteral("LiteMark-Setup-9.9.9-win7.exe");
+#elif defined(Q_OS_MACOS)
+                            const QString fn = QStringLiteral("LiteMark-9.9.9-macos-universal.zip");
 #else
                             const QString fn = QStringLiteral("LiteMark-Setup-9.9.9.exe");
 #endif
@@ -5231,6 +5240,8 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
                             QByteArray body;
 #if defined(LITEMARK_QT_MAJOR) && LITEMARK_QT_MAJOR == 5
                             body = shaHex + "  LiteMark-Setup-9.9.9-win7.exe\n";
+#elif defined(Q_OS_MACOS)
+                            body = shaHex + "  LiteMark-9.9.9-macos-universal.zip\n";
 #else
                             body = shaHex + "  LiteMark-Setup-9.9.9.exe\n";
 #endif

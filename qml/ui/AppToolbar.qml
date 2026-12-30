@@ -19,6 +19,8 @@ Item {
     // 当前是否在极简（预览）态：安卓的两档切换要据此回显"览"
     property bool appReading: false
     readonly property bool maximized: appWindow ? appWindow.maximized : false
+    // macOS 使用左侧红黄绿窗口按钮；Windows / Linux 保持右侧 Windows 风格按钮。
+    readonly property bool isMac: Qt.platform.os === "osx"
     // 弹出菜单与窗口边缘的最小间距
     readonly property int edgeMargin: 8
     // 当前打开的菜单（""/file/edit/help/mobile）：菜单按钮据此显示按下态，也用于悬停切换
@@ -217,12 +219,47 @@ Item {
         }
     }
 
+    // macOS 标题栏左侧的红黄绿窗口按钮（仅 macOS 显示；其他平台仍用右侧 WinBtn）
+    component MacWinBtn: Item {
+        id: macWinBtn
+        property color dotColor: "#FF5F57"
+        property string glyph: ""
+        signal clicked()
+
+        width: 22
+        height: bar.height
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: 12
+            height: 12
+            radius: 6
+            color: macWinBtn.dotColor
+            border.width: 1
+            border.color: Qt.rgba(0, 0, 0, 0.14)
+        }
+        Text {
+            anchors.centerIn: parent
+            visible: macMouse.containsMouse
+            text: macWinBtn.glyph
+            color: Qt.rgba(0, 0, 0, 0.55)
+            font.pixelSize: 10
+            font.weight: Font.Bold
+        }
+        MouseArea {
+            id: macMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            onClicked: macWinBtn.clicked()
+        }
+    }
+
     // 窗口拖动区：放在按钮/菜单下面，空白处拖动窗口，双击最大化/还原。
     // 移动端没有窗口壳，整块关掉（否则手指在顶栏空白处拖会把"窗口"挪走）。
     MouseArea {
         id: dragArea
         anchors.fill: parent
-        anchors.rightMargin: bar.mobile ? 0 : 132
+        anchors.rightMargin: (bar.mobile || bar.isMac) ? 0 : 132
         z: -1
         enabled: !bar.mobile
         acceptedButtons: Qt.LeftButton
@@ -279,6 +316,27 @@ Item {
         anchors.leftMargin: 10
         anchors.rightMargin: 12
         spacing: 4
+
+        Row {
+            visible: bar.isMac && !bar.mobile
+            Layout.preferredWidth: visible ? 66 : 0
+            Layout.preferredHeight: bar.height
+            MacWinBtn {
+                dotColor: "#FF5F57"
+                glyph: "×"
+                onClicked: bar.close()
+            }
+            MacWinBtn {
+                dotColor: "#FEBC2E"
+                glyph: "−"
+                onClicked: bar.minimize()
+            }
+            MacWinBtn {
+                dotColor: "#28C840"
+                glyph: bar.maximized ? "−" : "+"
+                onClicked: bar.toggleMaximize()
+            }
+        }
 
         Logo {
             size: 18
@@ -560,9 +618,9 @@ Item {
         }
 
         Item {
-            // 最小化 / 最大化 / 关闭只属于桌面窗口壳。
-            visible: !bar.mobile
-            Layout.preferredWidth: bar.mobile ? 0 : 132
+            // 最小化 / 最大化 / 关闭只属于桌面窗口壳；macOS 已放到左侧红黄绿按钮。
+            visible: !bar.mobile && !bar.isMac
+            Layout.preferredWidth: visible ? 132 : 0
             Layout.fillHeight: true
 
             Row {

@@ -115,7 +115,8 @@ public:
     Q_INVOKABLE void downloadFromMirror(bool resumeExisting = true);
     // 恢复使用主源（GitHub）下载
     Q_INVOKABLE void retryFromPrimary();
-    Q_INVOKABLE void installUpdate();
+    // 返回是否已成功启动安装/解压流程；Windows 仍通过 requestCloseForInstall 走未保存确认链。
+    Q_INVOKABLE bool installUpdate();
     Q_INVOKABLE void openDownloadFolder();
     // Windows 安装前走 QML 的未保存文档确认链：窗口真正确认关闭时在 onClosing
     // 里调用本方法拉起安装器；成功返回 true，失败返回 false 并取消关闭。

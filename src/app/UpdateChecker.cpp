@@ -7,6 +7,7 @@
 #include <QDesktopServices>
 #include <QSharedPointer>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QAbstractSocket>
@@ -128,7 +129,7 @@ QString sanitizeReleaseNotes(const QString &raw)
     // - 去掉“下载”章节（安装包由客户端按当前平台自动选择，不在说明里罗列）；
     // - 去掉提及安装包文件名 / SHA256SUMS 的下载说明行。
     static const QRegularExpression assetLineRe(
-            QStringLiteral("LiteMark-[\\w.\\-]+\\.(?:exe|apk|zip)"),
+            QStringLiteral("LiteMark-[\\w.\\-]+\\.(?:exe|apk|zip|dmg)"),
             QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression versionTitleRe(
             QStringLiteral("^v?\\d+(?:\\.\\d+)*$"),
@@ -859,8 +860,20 @@ bool UpdateChecker::selectAssetForPlatform(const QJsonArray &assets, QJsonObject
         score = 10;
         if (lower.contains(QLatin1String("setup")))
             score += 20;
+#elif defined(Q_OS_MACOS)
+        // macOS 只接受通用二进制 zip（用于应用内解压更新）；DMG 留给手动安装，
+        // 不会误选 Windows / Android / Win7 的包。
+        if (!lower.endsWith(QLatin1String(".zip")))
+            continue;
+        if (!lower.contains(QLatin1String("macos")) && !lower.contains(QLatin1String("mac-")))
+            continue;
+        if (lower.contains(QLatin1String("win7")))
+            continue;
+        score = 10;
+        if (lower.contains(QLatin1String("universal")))
+            score += 20;
 #else
-        // macOS / Linux 暂未提供自动更新包，避免误选 Windows / Android 包。
+        // Linux 暂未提供自动更新包，避免误选 Windows / Android 包。
         continue;
 #endif
         if (score > bestScore) {
@@ -966,19 +979,36 @@ void UpdateChecker::parseRelease(const QByteArray &payload)
     }
 
     // 没有内联 digest 时，找 Release 附带的 SHA256SUMS / checksums 文件（排除 .sig 签名文件）。
+    // macOS 构建单独产出 SHA256SUMS-macos.txt，优先选它；其他平台保持原有选择顺序。
     if (m_assetDigest.isEmpty() && !m_assetName.isEmpty()) {
+        int bestRank = -1;
         for (const QJsonValue &v : assets) {
             if (!v.isObject())
                 continue;
             const QJsonObject a = v.toObject();
             const QString name = a.value(QStringLiteral("name")).toString().trimmed().toLower();
-            if (name == QLatin1String("sha256sums") || name == QLatin1String("sha256sums.txt")
-                || name == QLatin1String("checksums.txt") || name == QLatin1String("checksums")) {
-                m_checksumUrl = a.value(QStringLiteral("browser_download_url")).toString();
-                m_checksumApiUrl = a.value(QStringLiteral("url")).toString();
-                if (!m_checksumUrl.isEmpty() || !m_checksumApiUrl.isEmpty())
-                    break;
-            }
+            const bool candidate = name == QLatin1String("sha256sums")
+                    || name == QLatin1String("sha256sums.txt")
+                    || name == QLatin1String("checksums.txt")
+                    || name == QLatin1String("checksums")
+                    || (name.startsWith(QLatin1String("sha256sums"))
+                        && (name.endsWith(QLatin1String(".txt"))
+                            || name.endsWith(QLatin1String(".sha256"))));
+            if (!candidate)
+                continue;
+            int rank = 1;
+#ifdef Q_OS_MACOS
+            rank = name.contains(QLatin1String("macos")) ? 2 : 0;
+#endif
+            if (rank <= bestRank)
+                continue;
+            const QString url = a.value(QStringLiteral("browser_download_url")).toString();
+            const QString apiUrl = a.value(QStringLiteral("url")).toString();
+            if (url.isEmpty() && apiUrl.isEmpty())
+                continue;
+            bestRank = rank;
+            m_checksumUrl = url;
+            m_checksumApiUrl = apiUrl;
         }
     }
 
@@ -1175,6 +1205,8 @@ void UpdateChecker::downloadFromMirror(bool resumeExisting)
     if (fileName.isEmpty()) {
 #if defined(Q_OS_ANDROID)
         fileName = QStringLiteral("LiteMark-%1-arm64-v8a.apk").arg(m_latestVersion);
+#elif defined(Q_OS_MACOS)
+        fileName = QStringLiteral("LiteMark-%1-macos-universal.zip").arg(m_latestVersion);
 #elif defined(Q_OS_WIN) && defined(LITEMARK_QT_MAJOR) && LITEMARK_QT_MAJOR == 5
         fileName = QStringLiteral("LiteMark-Setup-%1-win7.exe").arg(m_latestVersion);
 #else
@@ -1885,10 +1917,10 @@ void UpdateChecker::openDownloadFolder()
 #endif
 }
 
-void UpdateChecker::installUpdate()
+bool UpdateChecker::installUpdate()
 {
     if (!readyToInstall())
-        return;
+        return false;
 #ifdef Q_OS_ANDROID
     // 安装前再验一次已下载包的 SHA-256，防止下载完成后到点击安装之间文件被替换。
     if (!m_verifiedSha256.isEmpty()) {
@@ -1898,7 +1930,7 @@ void UpdateChecker::installUpdate()
             resetDownloadState(true);
             emit releaseChanged();
             setStatus(QStringLiteral("安装包在下载后被修改，已删除，请重新下载"));
-            return;
+            return false;
         }
     }
     const QString path = m_downloadedPath;
@@ -1918,9 +1950,10 @@ void UpdateChecker::installUpdate()
         } else {
             setStatus(QStringLiteral("无法启动安装器，请在系统设置中允许 LiteMark 安装未知应用"));
         }
-    } else {
-        setStatus(QStringLiteral("无法启动安装器：缺少 Android 上下文"));
+        return result != 0;
     }
+    setStatus(QStringLiteral("无法启动安装器：缺少 Android 上下文"));
+    return false;
 #elif defined(Q_OS_WIN)
     // 进入未保存确认弹窗前先验一次哈希，避免已被篡改的包白白触发关窗确认链。
     if (!m_verifiedSha256.isEmpty()
@@ -1928,15 +1961,68 @@ void UpdateChecker::installUpdate()
         QFile::remove(m_downloadedPath);
         resetDownloadState(true);
         setStatus(QStringLiteral("安装包在下载后被修改，已删除，请重新下载"));
-        return;
+        return false;
     }
     // Windows 不能 QCoreApplication::quit() 强退（会绕过 QML 未保存文档确认导致丢稿），
     // 也不能在这里直接拉安装器（拉起来后用户取消关闭，安装器却还在跑）。
     // 统一发信号给 Main.qml：由 QML 确认所有未保存文档后，在 onClosing 里调 launchInstallerNow()。
     emit requestCloseForInstall();
+    return true;
+#elif defined(Q_OS_MACOS)
+    // macOS 不自动覆盖正在运行的 .app：解压 zip 到下载目录旁的版本文件夹，
+    // 在访达中选中新的 LiteMark.app，由用户退出旧版本后拖入「应用程序」替换。
+    if (!m_verifiedSha256.isEmpty()
+        && sha256HexForFile(m_downloadedPath).compare(m_verifiedSha256, Qt::CaseInsensitive) != 0) {
+        QFile::remove(m_downloadedPath);
+        resetDownloadState(true);
+        setStatus(QStringLiteral("安装包在下载后被修改，已删除，请重新下载"));
+        return false;
+    }
+    const QString zipPath = m_downloadedPath;
+    const QString versionTag = m_latestVersion.isEmpty() ? QStringLiteral("update") : m_latestVersion;
+    const QString stagingDir = QDir(QFileInfo(zipPath).absolutePath())
+            .absoluteFilePath(QStringLiteral("LiteMark-%1-macos").arg(versionTag));
+    QDir(stagingDir).removeRecursively();
+    if (!QDir().mkpath(stagingDir)) {
+        setStatus(QStringLiteral("无法创建更新解压目录：%1").arg(QDir::toNativeSeparators(stagingDir)));
+        return false;
+    }
+    QProcess ditto;
+    ditto.start(QStringLiteral("/usr/bin/ditto"),
+                { QStringLiteral("-x"), QStringLiteral("-k"), zipPath, stagingDir });
+    if (!ditto.waitForStarted(5000) || !ditto.waitForFinished(120000)
+        || ditto.exitStatus() != QProcess::NormalExit || ditto.exitCode() != 0) {
+        QDir(stagingDir).removeRecursively();
+        setStatus(QStringLiteral("解压更新包失败，请手动打开下载的压缩包"));
+        return false;
+    }
+    QString appPath;
+    QDirIterator it(stagingDir, QStringList{ QStringLiteral("*.app") },
+                    QDir::Dirs | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString candidate = it.next();
+        if (candidate.endsWith(QStringLiteral(".app"), Qt::CaseInsensitive)) {
+            appPath = candidate;
+            break;
+        }
+    }
+    if (appPath.isEmpty()) {
+        QDir(stagingDir).removeRecursively();
+        setStatus(QStringLiteral("更新包中没有找到 LiteMark.app，请手动打开下载的压缩包"));
+        return false;
+    }
+    if (!QProcess::startDetached(QStringLiteral("/usr/bin/open"),
+                                 { QStringLiteral("-R"), appPath })) {
+        setStatus(QStringLiteral("更新包已解压到 %1，但无法打开访达")
+                          .arg(QDir::toNativeSeparators(stagingDir)));
+        return false;
+    }
+    setStatus(QStringLiteral("已解压并在访达中显示新版本：退出 LiteMark 后把 LiteMark.app 拖入“应用程序”替换旧版本"));
+    return true;
 #else
-    QDesktopServices::openUrl(QUrl::fromLocalFile(m_downloadedPath));
+    const bool ok = QDesktopServices::openUrl(QUrl::fromLocalFile(m_downloadedPath));
     setStatus(QStringLiteral("已打开下载的更新包"));
+    return ok;
 #endif
 }
 

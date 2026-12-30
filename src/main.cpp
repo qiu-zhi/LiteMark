@@ -38,6 +38,10 @@
 #include "dev/SelfTests.h"
 #include "compat/Qt5QmlRegistration.h"
 
+#ifdef Q_OS_MACOS
+#  include <QFileOpenEvent>
+#endif
+
 #ifdef Q_OS_ANDROID
 #  include <QJniObject>
 #  include <QtCore/qcoreapplication_platform.h>
@@ -87,6 +91,53 @@ QString androidLaunchUri()
             ctx.object<jobject>());
     return uri.isValid() ? uri.toString() : QString();
 }
+#endif
+
+#ifdef Q_OS_MACOS
+// macOS 的 Finder 双击 / 拖到 Dock / 右键「打开方式」不经过命令行参数，
+// 而是由 LaunchServices 向已运行（或新启动）的进程投递 QFileOpenEvent。
+// 应用过滤器在 QML 根对象就绪前先缓存文件路径，就绪后统一交给 openPath。
+class MacFileOpenWatcher : public QObject
+{
+public:
+    explicit MacFileOpenWatcher(QObject *parent = nullptr) : QObject(parent) {}
+
+    void setHandler(std::function<void(const QString &)> handler)
+    {
+        m_handler = std::move(handler);
+        const QStringList pending = m_pending;
+        m_pending.clear();
+        if (!m_handler)
+            return;
+        for (const QString &path : pending)
+            m_handler(path);
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::FileOpen) {
+            auto *openEvent = static_cast<QFileOpenEvent *>(event);
+            QString path;
+            if (!openEvent->file().isEmpty())
+                path = openEvent->file();
+            else if (openEvent->url().isLocalFile())
+                path = openEvent->url().toLocalFile();
+            if (!path.isEmpty()) {
+                if (m_handler)
+                    m_handler(path);
+                else
+                    m_pending.append(path);
+            }
+            return true;
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    std::function<void(const QString &)> m_handler;
+    QStringList m_pending;
+};
 #endif
 
 } // namespace
@@ -261,6 +312,10 @@ int main(int argc, char *argv[])
 {
     const qint64 gProcessStartMs = QDateTime::currentMSecsSinceEpoch();
     QGuiApplication app(argc, argv);
+#ifdef Q_OS_MACOS
+    MacFileOpenWatcher macFileOpenWatcher;
+    app.installEventFilter(&macFileOpenWatcher);
+#endif
 #ifndef Q_OS_ANDROID
     // Qt 5.15 在 Windows 上默认不给 QQuickWindow 申请 alpha 通道：QML 里把根窗口色设成
     // 半透明也没用，DWM 仍按不透明窗口合成（纯色模式下「背景透明度」就只改得了面板、
@@ -574,6 +629,14 @@ int main(int argc, char *argv[])
         }
 #endif
     };
+
+#ifdef Q_OS_MACOS
+    // 根对象就绪后再接管 FileOpen：历史待处理路径会在这里立即补开。
+    macFileOpenWatcher.setHandler([openPath, activateWindow](const QString &path) {
+        activateWindow();
+        openPath(path);
+    });
+#endif
 
     if (perfMode) {
         // 性能测量：只开这一个文件，量完就退出

@@ -16,6 +16,9 @@ Popup {
     property string viewMode: "intro"
     property bool closedByUser: false
     property string errorText: ""
+    // macOS 不自动覆盖正在运行的 .app：解压并在访达中显示新版本，由用户拖入「应用程序」。
+    readonly property bool mac: Qt.platform.os === "osx"
+    property bool macExtracted: false
 
     readonly property bool downloading: UpdateChecker.downloading
     readonly property bool readyToInstall: UpdateChecker.readyToInstall && !UpdateChecker.downloading
@@ -34,6 +37,7 @@ Popup {
     function openIntro() {
         closedByUser = false;
         errorText = "";
+        macExtracted = false;
         viewMode = UpdateChecker.readyToInstall ? "confirm" : "intro";
         open();
     }
@@ -41,6 +45,7 @@ Popup {
     function openConfirm() {
         closedByUser = false;
         errorText = "";
+        macExtracted = false;
         viewMode = "confirm";
         open();
     }
@@ -107,8 +112,11 @@ Popup {
             Layout.leftMargin: 24
             Layout.rightMargin: 24
             text: {
+                if (dlg.mac && dlg.viewMode === "confirm" && dlg.macExtracted)
+                    return "更新包已解压";
                 if (dlg.viewMode === "confirm" && dlg.readyToInstall)
-                    return "重启以更新到 " + UpdateChecker.latestVersion;
+                    return dlg.mac ? ("更新到 " + UpdateChecker.latestVersion)
+                                   : ("重启以更新到 " + UpdateChecker.latestVersion);
                 if (UpdateChecker.downloading)
                     return "正在后台下载更新";
                 return "发现新版本 " + UpdateChecker.latestVersion;
@@ -126,8 +134,14 @@ Popup {
             Layout.leftMargin: 24
             Layout.rightMargin: 24
             text: {
-                if (dlg.viewMode === "confirm" && dlg.readyToInstall)
+                if (dlg.viewMode === "confirm" && dlg.readyToInstall) {
+                    if (dlg.mac) {
+                        if (dlg.macExtracted)
+                            return "已在访达中选中新版本。退出 LiteMark 后，把 LiteMark.app 拖入「应用程序」，选择「替换」即可。";
+                        return "更新包已下载并通过 SHA-256 校验。点击「解压并显示」，然后退出 LiteMark，把新的 LiteMark.app 拖入「应用程序」替换旧版本。";
+                    }
                     return "更新包已下载并通过 SHA-256 校验，现在可以安装。确认后 LiteMark 会先退出当前窗口并启动安装程序。";
+                }
                 if (UpdateChecker.downloading)
                     return "下载在后台继续，你可以关闭此窗口并正常使用 LiteMark。";
                 return "当前版本 " + AppInfo.version + "  →  " + UpdateChecker.latestVersion;
@@ -196,7 +210,7 @@ Popup {
             Layout.topMargin: 12
             Layout.leftMargin: 24
             Layout.rightMargin: 24
-            visible: dlg.viewMode !== "confirm" && dlg.errorText !== "" && !UpdateChecker.downloading
+            visible: dlg.errorText !== "" && !UpdateChecker.downloading
             text: dlg.errorText + "\n你可以稍后重试，或点「稍后」关闭（下次启动会重新检测）。"
             font.family: Tokens.uiFont
             font.pixelSize: 13
@@ -424,13 +438,25 @@ Popup {
                 }
             }
 
-            // 确认页：确认重启并启动安装器
+            // 确认页：Windows / Android 确认重启并启动安装器；macOS 解压并在访达中显示
             Btn {
                 objectName: "updateConfirmBtn"
                 visible: !UpdateChecker.downloading && dlg.readyToInstall
-                text: "重启并更新"
+                text: dlg.mac ? (dlg.macExtracted ? "完成" : "解压并显示") : "重启并更新"
                 variant: "pri"
                 onClicked: {
+                    if (dlg.mac && dlg.macExtracted) {
+                        dlg.closedByUser = true;
+                        dlg.close();
+                        return;
+                    }
+                    if (dlg.mac) {
+                        if (UpdateChecker.installUpdate())
+                            dlg.macExtracted = true;
+                        else
+                            dlg.errorText = UpdateChecker.statusMessage;
+                        return;
+                    }
                     dlg.closedByUser = true;
                     dlg.close();
                     UpdateChecker.installUpdate();

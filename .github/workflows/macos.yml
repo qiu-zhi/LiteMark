@@ -89,6 +89,10 @@ jobs:
           test "$(plutil -extract CFBundleIconFile raw "$APP/Contents/Info.plist")" = "LiteMark.icns"
           test "$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")" = "$LITEMARK_VERSION"
           test "$(plutil -extract LSMinimumSystemVersion raw "$APP/Contents/Info.plist")" = "14.4"
+          plutil -lint "$APP/Contents/Info.plist"
+          test "$(plutil -extract CFBundleDocumentTypes.0.CFBundleTypeRole raw "$APP/Contents/Info.plist")" = "Editor"
+          test "$(plutil -extract CFBundleDocumentTypes.0.LSItemContentTypes.0 raw "$APP/Contents/Info.plist")" = "net.daringfireball.markdown"
+          test "$(plutil -extract UTImportedTypeDeclarations.0.UTTypeIdentifier raw "$APP/Contents/Info.plist")" = "net.daringfireball.markdown"
           ls -la "$APP/Contents/Resources" | tee artifacts/bundle-resources.txt
 
       - name: Self-test
@@ -198,6 +202,16 @@ jobs:
           mkdir -p dist/dmg
           cp -R "$APP" dist/dmg/
           ln -s /Applications dist/dmg/Applications
+          cat > "dist/dmg/首次打开说明.txt" <<'EOF'
+          LiteMark 首次打开说明
+
+          1. 打开 DMG，把 LiteMark.app 拖入右侧的「应用程序」文件夹。
+          2. 首次启动若提示“无法验证开发者”，请在「应用程序」中右键（或按住 Control 点击）LiteMark，选择「打开」，再点「打开」确认。
+             也可以前往「系统设置 → 隐私与安全性」，在底部点击「仍要打开」。
+          3. 之后即可正常双击启动；在 Finder 中右键 .md 文件，选择「打开方式 → LiteMark」即可用它打开。
+          4. 检查更新后点击「解压并显示」，退出 LiteMark 后把新的 LiteMark.app 拖入「应用程序」并选择「替换」。
+          5. 本版本为 Apple Silicon 与 Intel 通用二进制，最低支持 macOS 14.4（覆盖 2018 年及以后机型）。
+          EOF
           hdiutil create -volname "LiteMark $VERSION" -srcfolder dist/dmg -ov -format UDZO "dist/LiteMark-${VERSION}-macos-universal.dmg"
           ditto -c -k --keepParent "$APP" "dist/LiteMark-${VERSION}-macos-universal.zip"
           hdiutil verify "dist/LiteMark-${VERSION}-macos-universal.dmg"
@@ -215,6 +229,7 @@ jobs:
           hdiutil attach -nobrowse -readonly "$DMG" -mountpoint "$MOUNT"
           ls -la "$MOUNT" | tee artifacts/dmg-contents.txt
           test -d "$MOUNT/LiteMark.app"
+          test -f "$MOUNT/首次打开说明.txt"
           codesign --verify --deep --strict --verbose=2 "$MOUNT/LiteMark.app" 2>&1 | tee artifacts/dmg-codesign.log
           hdiutil detach "$MOUNT"
 
