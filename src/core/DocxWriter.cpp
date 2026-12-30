@@ -1,6 +1,7 @@
 #include "DocxWriter.h"
 
 #include "FileTaskRunner.h"
+#include "app/I18n.h"
 #include "md/MermaidExport.h"
 #include "md/TocExport.h"
 #include "md4c.h"
@@ -183,7 +184,7 @@ public:
         m_crc = crc32Update(m_crc, data.constData(), data.size());
         m_streamSize += quint64(data.size());
         if (m_streamSize > 0xFFFFFFFFull) {
-            fail(QStringLiteral("文档过大，超出 DOCX 4GB 限制"));
+            fail(I18n::translate(QStringLiteral("文档过大，超出 DOCX 4GB 限制")));
             return false;
         }
         // writeRaw 返回 true 表示失败；writeStream 对外的约定是 true 表示成功。
@@ -241,7 +242,7 @@ public:
         const quint64 cdSize = m_offset - cdOffset;
         if (cdOffset > 0xFFFFFFFFull || cdSize > 0xFFFFFFFFull
             || m_entries.size() > 0xFFFF) {
-            fail(QStringLiteral("文档过大，超出 DOCX zip 限制"));
+            fail(I18n::translate(QStringLiteral("文档过大，超出 DOCX zip 限制")));
             return false;
         }
         QByteArray tail;
@@ -831,13 +832,13 @@ bool writeDocxStream(const QString &outPath,
         || !zip.add(QStringLiteral("_rels/.rels"), rootRelsXml())
         || !zip.add(QStringLiteral("word/styles.xml"), stylesXml(styleTheme))) {
         if (error && error->isEmpty())
-            *error = QStringLiteral("写入 DOCX 失败");
+            *error = I18n::translate(QStringLiteral("写入 DOCX 失败"));
         zip.abandon();
         return false;
     }
     if (!zip.beginStream(QStringLiteral("word/document.xml"))) {
         if (error && error->isEmpty())
-            *error = QStringLiteral("写入 DOCX 失败");
+            *error = I18n::translate(QStringLiteral("写入 DOCX 失败"));
         zip.abandon();
         return false;
     }
@@ -860,7 +861,7 @@ bool writeDocxStream(const QString &outPath,
         ctx.pending.clear();
         zip.abandon();
         if (error && error->isEmpty() && !zip.failed())
-            *error = QStringLiteral("生成 DOCX 失败");
+            *error = I18n::translate(QStringLiteral("生成 DOCX 失败"));
         return false;
     }
     ctx.flush();
@@ -887,7 +888,7 @@ bool writeDocxStream(const QString &outPath,
     if (!zip.commit()) {
         zip.abandon();
         if (error && error->isEmpty())
-            *error = QStringLiteral("写入 DOCX 失败");
+            *error = I18n::translate(QStringLiteral("写入 DOCX 失败"));
         return false;
     }
     return true;
@@ -1955,7 +1956,7 @@ bool DocxWriter::writeFromMarkdown(const QString &markdown, const RenderTheme &t
             if (canceled)
                 *canceled = wasCanceled;
             if (error && error->isEmpty())
-                *error = wasCanceled ? QStringLiteral("已取消") : QStringLiteral("生成 DOCX 失败");
+                *error = wasCanceled ? I18n::translate(QStringLiteral("已取消")) : I18n::translate(QStringLiteral("生成 DOCX 失败"));
             return false;
         }
         if (prof) {

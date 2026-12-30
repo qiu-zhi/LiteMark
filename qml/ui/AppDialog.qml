@@ -9,7 +9,7 @@ Popup {
     property string title: ""
     property string message: ""
     // [{ text, variant }]
-    property var buttons: [{ text: "确定", variant: "pri" }]
+    property var buttons: [{ text: Tr.t("确定"), variant: "pri" }]
     property int preferredWidth: 440
 
     signal actionTriggered(int index)

@@ -60,7 +60,8 @@ if (-not $Version) {
 
 $WindeployQt = Join-Path $QtBin "windeployqt.exe"
 $BinaryCreator = Join-Path $IfwDir "bin\binarycreator.exe"
-foreach ($tool in @($WindeployQt, $BinaryCreator)) {
+$LRelease = Join-Path $QtBin "lrelease.exe"
+foreach ($tool in @($WindeployQt, $BinaryCreator, $LRelease)) {
     if (-not (Test-Path $tool)) { throw "找不到工具：$tool" }
 }
 
@@ -93,6 +94,28 @@ if ($IsQt5) {
     [System.IO.File]::WriteAllText($cfgPath, $cfgText, (New-Object System.Text.UTF8Encoding($false)))
 }
 Copy-Item (Join-Path $Here "installer\packages\*") (Join-Path $Ifw "packages") -Recurse -Force
+
+# ---- 2.5 安装器翻译：.ts → .qm ----
+# QtIFW 按 QLocale::uiLanguages() 的首个语言标签前缀匹配 meta 目录里的 qm 文件名：
+#   Qt 5：zh-CN / zh-TW / zh-HK / en-US
+#   Qt 6：zh-Hans-CN / zh-Hant-TW / zh-Hant-HK / en-Latn-US
+# 简体中文是源语言，不需要 qm（匹配不到时自动回退中文）。繁体需要同时提供
+# zh-Hant.qm（Qt 6 / 繁中通用）和 zh-TW/zh-HK/zh-MO.qm（Qt 5 地区名）别名。
+$MetaDir = Join-Path $Ifw "packages\app.litemark.LiteMark\meta"
+$TransDir = Join-Path $Here "installer\translations"
+function Compile-InstallerTranslation([string]$tsName, [string]$qmName) {
+    $src = Join-Path $TransDir $tsName
+    $dst = Join-Path $MetaDir $qmName
+    & $LRelease -silent $src -qm $dst
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $dst)) {
+        throw "安装器翻译失败：$tsName → $qmName"
+    }
+}
+Compile-InstallerTranslation "en.ts" "en.qm"
+Compile-InstallerTranslation "zh_TW.ts" "zh-Hant.qm"
+foreach ($alias in @("zh-TW.qm", "zh-HK.qm", "zh-MO.qm")) {
+    Copy-Item (Join-Path $MetaDir "zh-Hant.qm") (Join-Path $MetaDir $alias) -Force
+}
 
 foreach ($asset in @("app.ico", "app.png", "tick.png")) {
     $src = Join-Path $Here "assets\$asset"

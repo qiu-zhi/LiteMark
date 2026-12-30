@@ -1,5 +1,7 @@
 #include "HtmlCompat.h"
 
+#include "app/I18n.h"
+
 #include <QMap>
 #include <QRegularExpression>
 #include <QStringList>
@@ -246,7 +248,7 @@ QString convertTag(const TagInfo &t, bool *handled)
         if (t.closing)
             return QString();
         const QString alt = t.attrs.value(QStringLiteral("alt")).trimmed();
-        return alt.isEmpty() ? QStringLiteral("[图片]") : alt.toHtmlEscaped();
+        return alt.isEmpty() ? I18n::translate(QStringLiteral("[图片]")) : alt.toHtmlEscaped();
     }
     if (n == QLatin1String("li")) {
         return t.closing ? QString() : QStringLiteral("• ");

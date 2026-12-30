@@ -55,7 +55,7 @@ Item {
             rowSpacing: 10
 
             Btn {
-                text: "新建文件"
+                text: Tr.t("新建文件")
                 icon: "plus"
                 size: "lg"
                 variant: "sec"
@@ -66,7 +66,7 @@ Item {
                 }
             }
             Btn {
-                text: "打开文件"
+                text: Tr.t("打开文件")
                 icon: "folder"
                 size: "lg"
                 variant: "sec"
@@ -77,7 +77,7 @@ Item {
                 }
             }
             Btn {
-                text: "打开文件夹"
+                text: Tr.t("打开文件夹")
                 icon: "book"
                 size: "lg"
                 variant: "sec"

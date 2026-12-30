@@ -9,7 +9,7 @@ Popup {
 
     // 打开时的初始颜色
     property color value: "#FFFFFF"
-    property string heading: "主页面底色"
+    property string heading: Tr.t("主页面底色")
     property bool showFollowTheme: true
     // 拖动过程中实时抛出：调用方先更新预览，确定后才作为最终值
     signal previewed(color c)
@@ -282,7 +282,7 @@ Popup {
 
             Btn {
                 visible: picker.showFollowTheme
-                text: "跟随默认"
+                text: Tr.t("跟随默认")
                 size: "sm"
                 variant: "ghost"
                 onClicked: {
@@ -295,13 +295,13 @@ Popup {
             Item { Layout.fillWidth: true }
 
             Btn {
-                text: "取消"
+                text: Tr.t("取消")
                 size: "sm"
                 variant: "sec"
                 onClicked: picker.close()
             }
             Btn {
-                text: "确定"
+                text: Tr.t("确定")
                 size: "sm"
                 variant: "pri"
                 onClicked: {

@@ -350,7 +350,7 @@ Item {
             // 安卓/触屏上没有"菜单栏"这个习惯，也没有 Ctrl+N 这类快捷键，
             // 文字菜单换成右侧的「更多」图标菜单（见下面 moreBtn / mobileMenu）。
             visible: !bar.mobile
-            text: "文件"
+            text: Tr.t("文件")
             size: "sm"
             variant: "ghost"
             active: bar.openMenu === "file"
@@ -360,7 +360,7 @@ Item {
         Btn {
             id: editBtn
             visible: !bar.mobile
-            text: "编辑"
+            text: Tr.t("编辑")
             size: "sm"
             variant: "ghost"
             active: bar.openMenu === "edit"
@@ -370,7 +370,7 @@ Item {
         Btn {
             id: helpBtn
             visible: !bar.mobile
-            text: "帮助"
+            text: Tr.t("帮助")
             size: "sm"
             variant: "ghost"
             active: bar.openMenu === "help"
@@ -503,13 +503,13 @@ Item {
                             if (updateGroup.downloading) {
                                 if (UpdateChecker.progress > 0.0005)
                                     return Math.floor(UpdateChecker.progress * 100) + "%";
-                                return UpdateChecker.statusMessage.indexOf("校验") >= 0 ? "校验中" : "下载中";
+                                return UpdateChecker.statusMessage.indexOf(Tr.t("校验")) >= 0 ? Tr.t("校验中") : Tr.t("下载中");
                             }
                             if (updateGroup.ready)
-                                return "安装";
+                                return Tr.t("安装");
                             if (updateGroup.interrupted)
-                                return "继续下载";
-                            return "更新";
+                                return Tr.t("继续下载");
+                            return Tr.t("更新");
                         }
                         font.family: Tokens.uiFont
                         font.pixelSize: 12
@@ -528,13 +528,13 @@ Item {
                     ToolTip.delay: 450
                     ToolTip.text: {
                         if (updateGroup.downloading)
-                            return "正在后台下载 " + UpdateChecker.latestVersion + "（"
-                                   + Math.round(UpdateChecker.progress * 100) + "%）";
+                            return Tr.f("正在后台下载 %1（%2%）", UpdateChecker.latestVersion,
+                                        Math.round(UpdateChecker.progress * 100));
                         if (updateGroup.ready)
-                            return "重启以更新到 " + UpdateChecker.latestVersion;
+                            return Tr.f("重启以更新到 %1", UpdateChecker.latestVersion);
                         if (updateGroup.interrupted)
-                            return "当前下载源中断，点击切换备用下载源或重试";
-                        return "发现新版本 " + UpdateChecker.latestVersion + "，点击查看详情";
+                            return Tr.t("当前下载源中断，点击切换备用下载源或重试");
+                        return Tr.f("发现新版本 %1，点击查看详情", UpdateChecker.latestVersion);
                     }
                 }
             }
@@ -556,7 +556,7 @@ Item {
                     onClicked: bar.appWindow.updateBannerDismissed = true
                     ToolTip.visible: hovered
                     ToolTip.delay: 600
-                    ToolTip.text: "关闭提示（下次启动将重新检查）"
+                    ToolTip.text: Tr.t("关闭提示（下次启动将重新检查）")
                 }
             }
         }
@@ -665,9 +665,9 @@ Item {
         onClosed: bar.afterMenuClosed("mobile")
 
         items: [
-            { text: "设置", icon: "gear", action: () => bar.openSettings() },
-            { text: UpdateChecker.readyToInstall ? ("重启以更新到 " + UpdateChecker.latestVersion)
-                    : (UpdateChecker.hasUpdate ? ("更新到 " + UpdateChecker.latestVersion) : "检查更新"),
+            { text: Tr.t("设置"), icon: "gear", action: () => bar.openSettings() },
+            { text: UpdateChecker.readyToInstall ? Tr.f("重启以更新到 %1", UpdateChecker.latestVersion)
+                    : (UpdateChecker.hasUpdate ? Tr.f("更新到 %1", UpdateChecker.latestVersion) : Tr.t("检查更新")),
               icon: "refresh",
               action: () => {
                   if (UpdateChecker.hasUpdate || UpdateChecker.readyToInstall)
@@ -676,19 +676,19 @@ Item {
                       bar.checkUpdateRequested();
               } },
             { separator: true },
-            { text: "新建文件", icon: "plus", action: () => bar.newFile() },
-            { text: "打开文件…", icon: "note", action: () => bar.openFile() },
-            { text: "另存为…", icon: "save", enabled: bar.hasDoc,
+            { text: Tr.t("新建文件"), icon: "plus", action: () => bar.newFile() },
+            { text: Tr.t("打开文件…"), icon: "note", action: () => bar.openFile() },
+            { text: Tr.t("另存为…"), icon: "save", enabled: bar.hasDoc,
               action: () => bar.saveAsFile() },
-            { text: "导出 PDF…", icon: "download", enabled: bar.hasFile,
+            { text: Tr.t("导出 PDF…"), icon: "download", enabled: bar.hasFile,
               action: () => bar.exportPdf() },
-            { text: "导出 Word (.docx)…", icon: "download", enabled: bar.hasDoc,
+            { text: Tr.t("导出 Word (.docx)…"), icon: "download", enabled: bar.hasDoc,
               action: () => bar.exportDocx() },
             // 安卓窄屏没有标签条（2026-12-11 去掉了），关文件只剩这一个入口。
-            { text: "关闭当前文件", icon: "x", enabled: bar.hasDoc,
+            { text: Tr.t("关闭当前文件"), icon: "x", enabled: bar.hasDoc,
               action: () => bar.closeTab() },
             { separator: true },
-            { text: "关于 LiteMark", icon: "info", action: () => bar.aboutApp() }
+            { text: Tr.t("关于 LiteMark"), icon: "info", action: () => bar.aboutApp() }
         ]
     }
 
@@ -706,27 +706,27 @@ Item {
         onClosed: bar.afterMenuClosed("file")
 
         items: [
-            { text: "新建", icon: "plus", shortcut: "Ctrl+N",
+            { text: Tr.t("新建"), icon: "plus", shortcut: "Ctrl+N",
               action: () => bar.newFile() },
-            { text: "打开…", icon: "note", shortcut: "Ctrl+O",
+            { text: Tr.t("打开…"), icon: "note", shortcut: "Ctrl+O",
               action: () => bar.openFile() },
-            { text: "打开文件夹…", icon: "folder", shortcut: "Ctrl+Shift+O",
+            { text: Tr.t("打开文件夹…"), icon: "folder", shortcut: "Ctrl+Shift+O",
               action: () => bar.openFolder() },
-            { text: "保存", icon: "save", shortcut: "Ctrl+S", enabled: bar.hasDoc,
+            { text: Tr.t("保存"), icon: "save", shortcut: "Ctrl+S", enabled: bar.hasDoc,
               action: () => bar.saveFile() },
-            { text: "另存为…", icon: "save", shortcut: "Ctrl+Shift+S", enabled: bar.hasDoc,
+            { text: Tr.t("另存为…"), icon: "save", shortcut: "Ctrl+Shift+S", enabled: bar.hasDoc,
               action: () => bar.saveAsFile() },
             { separator: true },
-            { text: "导出 PDF…", icon: "download", enabled: bar.hasFile,
+            { text: Tr.t("导出 PDF…"), icon: "download", enabled: bar.hasFile,
               action: () => bar.exportPdf() },
-            { text: "导出 Word (.docx)…", icon: "download", enabled: bar.hasDoc,
+            { text: Tr.t("导出 Word (.docx)…"), icon: "download", enabled: bar.hasDoc,
               action: () => bar.exportDocx() },
-            { text: "在文件夹中显示", icon: "folder", enabled: bar.hasFile,
+            { text: Tr.t("在文件夹中显示"), icon: "folder", enabled: bar.hasFile,
               action: () => bar.revealCurrent() },
             { separator: true },
-            { text: "关闭标签", icon: "x", shortcut: "Ctrl+W", enabled: bar.hasDoc,
+            { text: Tr.t("关闭标签"), icon: "x", shortcut: "Ctrl+W", enabled: bar.hasDoc,
               action: () => bar.closeTab() },
-            { text: "退出", icon: "arrow-l", shortcut: "Ctrl+Q",
+            { text: Tr.t("退出"), icon: "arrow-l", shortcut: "Ctrl+Q",
               action: () => bar.quitApp() }
         ]
     }
@@ -747,10 +747,10 @@ Item {
         items: [
             // PDF 还没写时灰显；把 PDF 放到 resources/guide/user-guide.pdf
             // （或 exe 同级 guide/user-guide.pdf）后重开即启用。
-            { text: "操作指南", icon: "book", enabled: AppController.userGuideAvailable,
+            { text: Tr.t("操作指南"), icon: "book", enabled: AppController.userGuideAvailable,
               action: () => bar.openUserGuide() },
             { separator: true },
-            { text: "关于 LiteMark", icon: "info",
+            { text: Tr.t("关于 LiteMark"), icon: "info",
               action: () => bar.aboutApp() }
         ]
     }
@@ -769,49 +769,49 @@ Item {
         onClosed: bar.afterMenuClosed("edit")
 
         items: [
-            { text: "撤销", icon: "undo", shortcut: "Ctrl+Z", enabled: bar.hasDoc,
+            { text: Tr.t("撤销"), icon: "undo", shortcut: "Ctrl+Z", enabled: bar.hasDoc,
               action: () => bar.undoEdit() },
-            { text: "重做", icon: "redo", shortcut: "Ctrl+Shift+Z", enabled: bar.hasDoc,
+            { text: Tr.t("重做"), icon: "redo", shortcut: "Ctrl+Shift+Z", enabled: bar.hasDoc,
               action: () => bar.redoEdit() },
             { separator: true },
-            { text: "剪切", icon: "copy", shortcut: "Ctrl+X", enabled: bar.hasDoc,
+            { text: Tr.t("剪切"), icon: "copy", shortcut: "Ctrl+X", enabled: bar.hasDoc,
               action: () => bar.cutEdit() },
-            { text: "复制", icon: "copy", shortcut: "Ctrl+C", enabled: bar.hasDoc,
+            { text: Tr.t("复制"), icon: "copy", shortcut: "Ctrl+C", enabled: bar.hasDoc,
               action: () => bar.copyEdit() },
-            { text: "粘贴", icon: "note", shortcut: "Ctrl+V", enabled: bar.hasDoc,
+            { text: Tr.t("粘贴"), icon: "note", shortcut: "Ctrl+V", enabled: bar.hasDoc,
               action: () => bar.pasteEdit() },
-            { text: "全选", icon: "select-all", shortcut: "Ctrl+A", enabled: bar.hasDoc,
+            { text: Tr.t("全选"), icon: "select-all", shortcut: "Ctrl+A", enabled: bar.hasDoc,
               action: () => bar.selectAllEdit() },
             { separator: true },
-            { text: "查找与替换", icon: "search", shortcut: "Ctrl+F", enabled: bar.hasDoc,
+            { text: Tr.t("查找与替换"), icon: "search", shortcut: "Ctrl+F", enabled: bar.hasDoc,
               action: () => bar.toggleFind() },
             { separator: true },
-            { text: "插入图片…", icon: "image", shortcut: "Ctrl+Shift+I", enabled: bar.hasFile,
+            { text: Tr.t("插入图片…"), icon: "image", shortcut: "Ctrl+Shift+I", enabled: bar.hasFile,
               action: () => bar.insertImage() },
-            { text: "粘贴剪贴板图片", icon: "image", shortcut: "Ctrl+Shift+V",
+            { text: Tr.t("粘贴剪贴板图片"), icon: "image", shortcut: "Ctrl+Shift+V",
               enabled: bar.hasFile,
               action: () => bar.pasteImage() },
             { separator: true },
-            { text: "加粗", icon: "bold", shortcut: "Ctrl+B", enabled: bar.hasDoc,
+            { text: Tr.t("加粗"), icon: "bold", shortcut: "Ctrl+B", enabled: bar.hasDoc,
               action: () => bar.toggleBold() },
-            { text: "斜体", icon: "italic", shortcut: "Ctrl+I", enabled: bar.hasDoc,
+            { text: Tr.t("斜体"), icon: "italic", shortcut: "Ctrl+I", enabled: bar.hasDoc,
               action: () => bar.toggleItalic() },
-            { text: "删除线", icon: "strike", shortcut: "Ctrl+Shift+X", enabled: bar.hasDoc,
+            { text: Tr.t("删除线"), icon: "strike", shortcut: "Ctrl+Shift+X", enabled: bar.hasDoc,
               action: () => bar.toggleStrike() },
-            { text: "行内代码", icon: "code", shortcut: "Ctrl+`", enabled: bar.hasDoc,
+            { text: Tr.t("行内代码"), icon: "code", shortcut: "Ctrl+`", enabled: bar.hasDoc,
               action: () => bar.toggleInlineCode() },
-            { text: "下划线", icon: "underline", shortcut: "Ctrl+U", enabled: bar.hasDoc,
+            { text: Tr.t("下划线"), icon: "underline", shortcut: "Ctrl+U", enabled: bar.hasDoc,
               action: () => bar.toggleUnderline() },
-            { text: "链接", icon: "link", shortcut: "Ctrl+K", enabled: bar.hasDoc,
+            { text: Tr.t("链接"), icon: "link", shortcut: "Ctrl+K", enabled: bar.hasDoc,
               action: () => bar.insertLink() },
             { separator: true },
-            { text: "无序列表", icon: "list-ul", shortcut: "Ctrl+Shift+U", enabled: bar.hasDoc,
+            { text: Tr.t("无序列表"), icon: "list-ul", shortcut: "Ctrl+Shift+U", enabled: bar.hasDoc,
               action: () => bar.linePrefix("ul") },
-            { text: "有序列表", icon: "list-ol", shortcut: "Ctrl+Shift+N", enabled: bar.hasDoc,
+            { text: Tr.t("有序列表"), icon: "list-ol", shortcut: "Ctrl+Shift+N", enabled: bar.hasDoc,
               action: () => bar.linePrefix("ol") },
-            { text: "引用", icon: "quote", shortcut: "Ctrl+Shift+Q", enabled: bar.hasDoc,
+            { text: Tr.t("引用"), icon: "quote", shortcut: "Ctrl+Shift+Q", enabled: bar.hasDoc,
               action: () => bar.linePrefix("quote") },
-            { text: "代码块", icon: "box", shortcut: "Ctrl+Shift+K", enabled: bar.hasDoc,
+            { text: Tr.t("代码块"), icon: "box", shortcut: "Ctrl+Shift+K", enabled: bar.hasDoc,
               action: () => bar.insertCodeBlock() }
         ]
     }

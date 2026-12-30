@@ -1,6 +1,7 @@
 #include "FileTaskRunner.h"
 
 #include "Document.h"
+#include "app/I18n.h"
 #include "DocxWriter.h"
 #include "FileUtils.h"
 #include "PdfMerger.h"
@@ -67,13 +68,13 @@ QString kindTitle(int kind)
 {
     switch (kind) {
     case TaskSaveAs:
-        return QStringLiteral("正在另存为…");
+        return I18n::translate(QStringLiteral("正在另存为…"));
     case TaskExportPdf:
-        return QStringLiteral("正在导出 PDF…");
+        return I18n::translate(QStringLiteral("正在导出 PDF…"));
     case TaskExportDocx:
-        return QStringLiteral("正在导出 Word…");
+        return I18n::translate(QStringLiteral("正在导出 Word…"));
     default:
-        return QStringLiteral("正在导出…");
+        return I18n::translate(QStringLiteral("正在导出…"));
     }
 }
 
@@ -81,13 +82,13 @@ QString kindStage(int kind)
 {
     switch (kind) {
     case TaskSaveAs:
-        return QStringLiteral("正在写入…");
+        return I18n::translate(QStringLiteral("正在写入…"));
     case TaskExportPdf:
-        return QStringLiteral("正在渲染…");
+        return I18n::translate(QStringLiteral("正在渲染…"));
     case TaskExportDocx:
-        return QStringLiteral("正在生成 Word 文档…");
+        return I18n::translate(QStringLiteral("正在生成 Word 文档…"));
     default:
-        return QStringLiteral("正在写入…");
+        return I18n::translate(QStringLiteral("正在写入…"));
     }
 }
 
@@ -95,7 +96,7 @@ bool checkTargetDir(const QString &path, QString *error)
 {
     const QFileInfo fi(path);
     if (!fi.absoluteDir().exists()) {
-        *error = QStringLiteral("目录不存在：%1").arg(fi.absolutePath());
+        *error = I18n::translate(QStringLiteral("目录不存在：%1")).arg(fi.absolutePath());
         return false;
     }
     return true;
@@ -674,7 +675,8 @@ int runPdfExportJob(const QString &jobPath)
     if (totalChars <= 0)
         totalChars = 1;
 
-    std::fprintf(stdout, "stage:正在排版 PDF…\n");
+    std::fprintf(stdout, "stage:%s\n",
+                 I18n::translate(QStringLiteral("正在排版 PDF…")).toUtf8().constData());
     std::fprintf(stdout, "progress:0\n");
     std::fflush(stdout);
     QSaveFile f(job.value(QStringLiteral("outPath")).toString());
@@ -847,7 +849,8 @@ int runDocxExportJob(const QString &jobPath)
         mermaidDir = QFileInfo(jobPath).absolutePath();
     QDir().mkpath(mermaidDir);
 
-    std::fprintf(stdout, "stage:正在生成 Word 文档…\n");
+    std::fprintf(stdout, "stage:%s\n",
+                 I18n::translate(QStringLiteral("正在生成 Word 文档…")).toUtf8().constData());
     std::fprintf(stdout, "progress:0\n");
     std::fflush(stdout);
 
@@ -940,7 +943,7 @@ void FileTaskRunner::Worker::doRun(LiteMark::FileTaskRequest request)
             QString err;
             if (!copyFileToUrl(request.path, request.copyToUrl, &err)) {
                 result.ok = false;
-                result.error = QStringLiteral("写入所选位置失败：%1").arg(err);
+                result.error = I18n::translate(QStringLiteral("写入所选位置失败：%1")).arg(err);
             } else if (request.kind != TaskSaveAs) {
                 result.path = request.copyToUrl;
             }
@@ -956,10 +959,10 @@ void FileTaskRunner::Worker::doRun(LiteMark::FileTaskRequest request)
         }
 #ifdef Q_OS_ANDROID
         // Android 上不能重启自身子进程：退回到工作线程内分块 + 取消标志。
-        reportStage(QStringLiteral("正在生成 Word 文档…"));
+        reportStage(I18n::translate(QStringLiteral("正在生成 Word 文档…")));
         QTemporaryDir mermaidDir(exportTempTemplate());
         if (!mermaidDir.isValid()) {
-            result.error = QStringLiteral("无法创建临时目录");
+            result.error = I18n::translate(QStringLiteral("无法创建临时目录"));
             emit taskDone(result);
             return;
         }
@@ -980,10 +983,10 @@ void FileTaskRunner::Worker::doRun(LiteMark::FileTaskRequest request)
 #else
         // 与 PDF 同一套架构：独立子进程生成（取消 = kill 立刻生效），
         // 子进程先写到任务临时目录，父进程按块原子拷回用户目标路径。
-        reportStage(QStringLiteral("正在准备…"));
+        reportStage(I18n::translate(QStringLiteral("正在准备…")));
         QTemporaryDir jobDir(exportTempTemplate());
         if (!jobDir.isValid()) {
-            result.error = QStringLiteral("无法创建临时目录");
+            result.error = I18n::translate(QStringLiteral("无法创建临时目录"));
             emit taskDone(result);
             return;
         }
@@ -1031,14 +1034,14 @@ void FileTaskRunner::Worker::doRun(LiteMark::FileTaskRequest request)
                 proc.kill();
                 proc.waitForFinished(1000);
             }
-            result.error = QStringLiteral("无法启动导出进程");
+            result.error = I18n::translate(QStringLiteral("无法启动导出进程"));
             emit taskDone(result);
             return;
         }
 
         constexpr qreal kBuildShare = 0.94;
         constexpr qreal kCopyShare = 0.06;
-        reportStage(QStringLiteral("正在生成 Word 文档…"));
+        reportStage(I18n::translate(QStringLiteral("正在生成 Word 文档…")));
         QByteArray output;
         QString lastLine;
         qreal childProgress = 0;
@@ -1078,17 +1081,17 @@ void FileTaskRunner::Worker::doRun(LiteMark::FileTaskRequest request)
         drain();
         if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
             result.error = lastLine.isEmpty()
-                    ? QStringLiteral("导出进程失败（退出码 %1）").arg(proc.exitCode())
-                    : QStringLiteral("导出失败：%1").arg(lastLine);
+                    ? I18n::translate(QStringLiteral("导出进程失败（退出码 %1）")).arg(proc.exitCode())
+                    : I18n::translate(QStringLiteral("导出失败：%1")).arg(lastLine);
             emit taskDone(result);
             return;
         }
         if (!QFileInfo::exists(outPath)) {
-            result.error = QStringLiteral("导出进程没有产出文件");
+            result.error = I18n::translate(QStringLiteral("导出进程没有产出文件"));
             emit taskDone(result);
             return;
         }
-        reportStage(QStringLiteral("正在写入…"));
+        reportStage(I18n::translate(QStringLiteral("正在写入…")));
         bool wasCanceled = false;
         result.ok = copyFileChunked(outPath, request.path, m_owner->m_cancelled,
                                     [this](qreal v) {
@@ -1115,7 +1118,7 @@ void FileTaskRunner::Worker::doRun(LiteMark::FileTaskRequest request)
         // Android 上 Qt 应用不是可直接 exec 的独立可执行文件（applicationFilePath
         // 指向 .so），QProcess 自身重启导出子进程的路径不可用。这里明确报错，
         // 而不是让子进程启动失败给用户一个含糊的“无法启动导出进程”。
-        result.error = QStringLiteral("当前平台暂不支持导出 PDF");
+        result.error = I18n::translate(QStringLiteral("当前平台暂不支持导出 PDF"));
         emit taskDone(result);
         return;
 #endif
@@ -1128,10 +1131,10 @@ void FileTaskRunner::Worker::doRun(LiteMark::FileTaskRequest request)
             emit taskDone(result);
             return;
         }
-        reportStage(QStringLiteral("正在准备…"));
+        reportStage(I18n::translate(QStringLiteral("正在准备…")));
         QTemporaryDir jobDir(exportTempTemplate());   // 系统临时目录，析构时整目录删除
         if (!jobDir.isValid()) {
-            result.error = QStringLiteral("无法创建临时目录");
+            result.error = I18n::translate(QStringLiteral("无法创建临时目录"));
             emit taskDone(result);
             return;
         }
@@ -1225,7 +1228,7 @@ void FileTaskRunner::Worker::doRun(LiteMark::FileTaskRequest request)
                     child.proc->kill();
                     child.proc->waitForFinished(1000);
                 }
-                result.error = QStringLiteral("无法启动导出进程");
+                result.error = I18n::translate(QStringLiteral("无法启动导出进程"));
                 emit taskDone(result);
                 return;
             }
@@ -1259,7 +1262,7 @@ void FileTaskRunner::Worker::doRun(LiteMark::FileTaskRequest request)
             reportProgress(kLayoutShare * qBound<qreal>(0.0, v, 1.0), true);
         };
 
-        reportStage(QStringLiteral("正在排版 PDF…"));
+        reportStage(I18n::translate(QStringLiteral("正在排版 PDF…")));
         const int slice = qMax(5, 50 / int(children.size()));
         bool killed = false;
         while (true) {
@@ -1294,13 +1297,13 @@ void FileTaskRunner::Worker::doRun(LiteMark::FileTaskRequest request)
         for (const Child &c : children) {
             if (c.proc->exitStatus() != QProcess::NormalExit || c.proc->exitCode() != 0) {
                 result.error = c.lastLine.isEmpty()
-                        ? QStringLiteral("导出进程失败（退出码 %1）").arg(c.proc->exitCode())
-                        : QStringLiteral("导出失败：%1").arg(c.lastLine);
+                        ? I18n::translate(QStringLiteral("导出进程失败（退出码 %1）")).arg(c.proc->exitCode())
+                        : I18n::translate(QStringLiteral("导出失败：%1")).arg(c.lastLine);
                 emit taskDone(result);
                 return;
             }
             if (!QFileInfo::exists(c.outPath)) {
-                result.error = QStringLiteral("导出进程没有产出文件");
+                result.error = I18n::translate(QStringLiteral("导出进程没有产出文件"));
                 emit taskDone(result);
                 return;
             }
@@ -1308,7 +1311,7 @@ void FileTaskRunner::Worker::doRun(LiteMark::FileTaskRequest request)
 
         QString finalPath = children.front().outPath;
         if (children.size() > 1) {
-            reportStage(QStringLiteral("正在合并 PDF…"));
+            reportStage(I18n::translate(QStringLiteral("正在合并 PDF…")));
             QStringList parts;
             for (const Child &c : children)
                 parts << c.outPath;
@@ -1323,14 +1326,14 @@ void FileTaskRunner::Worker::doRun(LiteMark::FileTaskRequest request)
                 if (cancelled())
                     result.canceled = true;
                 else
-                    result.error = mergeError.isEmpty() ? QStringLiteral("合并 PDF 失败") : mergeError;
+                    result.error = mergeError.isEmpty() ? I18n::translate(QStringLiteral("合并 PDF 失败")) : mergeError;
                 emit taskDone(result);
                 return;
             }
             finalPath = mergedPath;
         }
 
-        reportStage(QStringLiteral("正在写入…"));
+        reportStage(I18n::translate(QStringLiteral("正在写入…")));
         auto copyProgress = [this](qreal v) {
             reportProgress(kLayoutShare + kMergeShare + kCopyShare * qBound<qreal>(0.0, v, 1.0), true);
         };

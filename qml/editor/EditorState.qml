@@ -505,7 +505,7 @@ QtObject {
         // 保证 @[TOC](目录) 独占一行：光标在行中时前后换行，行首/行尾按需补另一侧。
         const prefix = atLineStart ? "" : nl;
         const suffix = atLineEnd ? "" : nl;
-        const toc = "@[TOC](目录)";
+        const toc = Tr.t("@[TOC](目录)");
         const insert = prefix + toc + suffix;
         doc.replaceRange(a, b - a, insert, false);
         const tocStart = a + prefix.length;
@@ -527,7 +527,7 @@ QtObject {
         let head = "|";
         let delim = "|";
         for (let c = 1; c <= n; ++c) {
-            head += " 列 " + c + " |";
+            head += Tr.f(" 列 %1 |", c);
             delim += " --- |";
         }
         let table = head + nl + delim;

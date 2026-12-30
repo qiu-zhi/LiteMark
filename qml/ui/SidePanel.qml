@@ -92,9 +92,9 @@ Rectangle {
                                   ? (panel.width < 238 ? 34 : 44)
                                   : (panel.width < 196 ? 40 : 50)
                     items: panel.workspaceMode
-                           ? (panel.width < 238 ? ["文件", "最近", "目录"]
-                                                : ["工作区", "最近打开", "目录"])
-                           : (panel.width < 196 ? ["最近", "目录"] : ["最近打开", "目录"])
+                           ? (panel.width < 238 ? [Tr.t("文件"), Tr.t("最近"), Tr.t("目录")]
+                                                : [Tr.t("工作区"), Tr.t("最近打开"), Tr.t("目录")])
+                           : (panel.width < 196 ? [Tr.t("最近"), Tr.t("目录")] : [Tr.t("最近打开"), Tr.t("目录")])
                     currentIndex: panel.workspaceMode
                                   ? panel.mode
                                   : (panel.mode === 2 ? 1 : 0)
@@ -176,7 +176,7 @@ Rectangle {
                 anchors.rightMargin: 12
                 anchors.topMargin: 4
                 anchors.bottomMargin: 6
-                placeholder: "搜索 Markdown 文件"
+                placeholder: Tr.t("搜索 Markdown 文件")
                 icon: "search"
                 text: WorkspaceSearchModel.query
                 onEdited: (text) => WorkspaceSearchModel.query = text
@@ -211,8 +211,8 @@ Rectangle {
                     Text {
                         Layout.fillWidth: true
                         text: panel.showTreeDetail
-                              ? "正在读取目录… " + MarkdownTreeModel.scannedCount + " 项"
-                              : "正在读取目录…"
+                              ? Tr.f("正在读取目录… %1 项", MarkdownTreeModel.scannedCount)
+                              : Tr.t("正在读取目录…")
                         font.family: Tokens.uiFont
                         font.pixelSize: 11
                         color: Tokens.ink3
@@ -220,7 +220,7 @@ Rectangle {
                     }
                     Btn {
                         visible: panel.showTreeDetail
-                        text: "取消"
+                        text: Tr.t("取消")
                         size: "sm"
                         variant: "ghost"
                         onClicked: AppController.cancelWorkspaceLoad()
@@ -251,8 +251,8 @@ Rectangle {
                 anchors.rightMargin: 12
                 verticalAlignment: Text.AlignVCenter
                 text: MarkdownTreeModel.errorCount > 0
-                      ? ("未完整扫描：" + MarkdownTreeModel.errorCount + " 个目录无法读取")
-                      : "目录过大，已显示前 " + MarkdownTreeModel.count + " 项（未完整扫描）"
+                      ? Tr.f("未完整扫描：%1 个目录无法读取", MarkdownTreeModel.errorCount)
+                      : Tr.f("目录过大，已显示前 %1 项（未完整扫描）", MarkdownTreeModel.count)
                 font.family: Tokens.uiFont
                 font.pixelSize: 11
                 color: Tokens.danger
@@ -350,7 +350,7 @@ Rectangle {
                              && WorkspaceSearchModel.count === 0
                     anchors.centerIn: parent
                     width: parent.width - 32
-                    text: "没有找到 Markdown 文件"
+                    text: Tr.t("没有找到 Markdown 文件")
                     horizontalAlignment: Text.AlignHCenter
                     font.family: Tokens.uiFont
                     font.pixelSize: 12
@@ -376,8 +376,8 @@ Rectangle {
 
                         Text {
                             visible: panel.tocModel && panel.tocModel.count > 0
-                            text: (panel.tocModel ? panel.tocModel.count : 0)
-                                  + (panel.tocModel && panel.tocModel.hasMore ? "+" : "") + " 条"
+                            text: Tr.f("%1 条", (panel.tocModel ? panel.tocModel.count : 0)
+                                  + (panel.tocModel && panel.tocModel.hasMore ? "+" : ""))
                             font.family: Tokens.uiFont
                             font.pixelSize: 11
                             color: Tokens.ink3
@@ -471,9 +471,9 @@ Rectangle {
                             width: parent.width - 32
                             horizontalAlignment: Text.AlignHCenter
                             visible: !panel.tocModel || panel.tocModel.count === 0
-                            text: !panel.linesModel ? "打开文档后显示目录"
+                            text: !panel.linesModel ? Tr.t("打开文档后显示目录")
                                   : (panel.tocModel && panel.tocModel.hasMore
-                                     ? "正在加载目录…" : "当前文档没有标题")
+                                     ? Tr.t("正在加载目录…") : Tr.t("当前文档没有标题"))
                             color: Tokens.ink3
                             font.family: Tokens.uiFont
                             font.pixelSize: 13
@@ -580,7 +580,7 @@ Rectangle {
                                 anchors.centerIn: parent
                                 spacing: 5
                                 Text {
-                                    text: "正在加载更多"
+                                    text: Tr.t("正在加载更多")
                                     color: Tokens.ink3
                                     font.family: Tokens.uiFont
                                     font.pixelSize: 11
@@ -624,7 +624,7 @@ Rectangle {
             Btn {
                 anchors.centerIn: parent
                 width: Math.max(72, Math.min(parent.width - 24, 200))
-                text: "清空"
+                text: Tr.t("清空")
                 size: "sm"
                 variant: "ghost"
                 onClicked: {

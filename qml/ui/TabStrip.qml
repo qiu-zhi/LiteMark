@@ -54,7 +54,7 @@ Item {
         anchors.right: parent.right
         anchors.rightMargin: strip.narrow ? 8 : 10
         anchors.verticalCenter: parent.verticalCenter
-        items: strip.narrow ? ["编", "栏", "阅"] : ["编辑", "分栏", "预览"]
+        items: strip.narrow ? [Tr.t("编"), Tr.t("栏"), Tr.t("阅")] : [Tr.t("编辑"), Tr.t("分栏"), Tr.t("预览")]
         minCellWidth: strip.narrow ? 34 : 52
         currentIndex: AppSettings.viewMode
         onActivated: (i) => {
@@ -207,18 +207,18 @@ Item {
         parent: Overlay.overlay
         width: 210
         items: [
-            { text: "关闭", icon: "x",
+            { text: Tr.t("关闭"), icon: "x",
               action: () => strip.appWindow.closeTab(strip.ctxIndex) },
             { separator: true },
-            { text: "关闭其他", enabled: Documents.count > 1,
+            { text: Tr.t("关闭其他"), enabled: Documents.count > 1,
               action: () => strip.appWindow.closeOtherTabs(strip.ctxIndex) },
-            { text: "关闭左侧所有", enabled: strip.ctxIndex > 0,
+            { text: Tr.t("关闭左侧所有"), enabled: strip.ctxIndex > 0,
               action: () => strip.appWindow.closeTabsLeft(strip.ctxIndex) },
-            { text: "关闭右侧所有",
+            { text: Tr.t("关闭右侧所有"),
               enabled: strip.ctxIndex >= 0 && strip.ctxIndex < Documents.count - 1,
               action: () => strip.appWindow.closeTabsRight(strip.ctxIndex) },
             { separator: true },
-            { text: "关闭全部", enabled: Documents.count > 0,
+            { text: Tr.t("关闭全部"), enabled: Documents.count > 0,
               action: () => strip.appWindow.closeAllTabs() }
         ]
     }

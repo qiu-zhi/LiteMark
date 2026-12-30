@@ -5,6 +5,9 @@
 #include <QPointer>
 #include <QString>
 #include <QUrl>
+
+#include "I18n.h"
+
 #include <functional>
 #include <deque>
 #include <qqmlintegration.h>
@@ -95,7 +98,11 @@ public:
     qint64 downloadSpeedBps() const { return m_speedBps; }
     qint64 downloadReceivedBytes() const { return m_receivedBase + m_sessionBytes; }
     qint64 downloadTotalBytes() const { return m_totalBytes; }
-    QString activeSourceName() const { return m_mirrorActive ? QStringLiteral("备用源") : QStringLiteral("GitHub"); }
+    QString activeSourceName() const
+    {
+        return m_mirrorActive ? I18n::translate(QStringLiteral("备用源"))
+                              : QStringLiteral("GitHub");
+    }
     bool isMirrorSource() const { return m_mirrorActive; }
     bool downloadInterrupted() const { return m_downloadInterrupted; }
     QString downloadedPath() const { return m_downloadedPath; }

@@ -2,6 +2,8 @@
 <Package>
     <DisplayName>LiteMark</DisplayName>
     <Description>轻量的本地 Markdown 编辑器</Description>
+    <Description xml:lang="en">A lightweight local Markdown editor</Description>
+    <Description xml:lang="zh_TW">輕量的本機 Markdown 編輯器</Description>
     <Version>0.1.1</Version>
     <ReleaseDate>2026-11-17</ReleaseDate>
     <Name>app.litemark.LiteMark</Name>
@@ -11,4 +13,11 @@
         <UserInterface>targetpage.ui</UserInterface>
         <UserInterface>readypage.ui</UserInterface>
     </UserInterfaces>
+    <Translations>
+        <Translation>en.qm</Translation>
+        <Translation>zh-Hant.qm</Translation>
+        <Translation>zh-TW.qm</Translation>
+        <Translation>zh-HK.qm</Translation>
+        <Translation>zh-MO.qm</Translation>
+    </Translations>
 </Package>

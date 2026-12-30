@@ -1,5 +1,7 @@
 #include "AppInfo.h"
 
+#include "I18n.h"
+
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QFileInfo>
@@ -18,6 +20,22 @@
 #endif
 
 namespace LiteMark {
+
+AppInfo::AppInfo(QObject *parent)
+    : QObject(parent)
+{
+    connect(I18n::instance(), &I18n::languageChanged, this, &AppInfo::languageChanged);
+}
+
+QString AppInfo::name()
+{
+    return I18n::translate(QStringLiteral("轻墨 LiteMark"));
+}
+
+QString AppInfo::tagline()
+{
+    return I18n::translate(QStringLiteral("轻量本地 Markdown 编辑器 · 源码编辑 + 实时预览"));
+}
 
 #if defined(Q_OS_WIN)
 namespace {
@@ -181,15 +199,15 @@ QString AppInfo::compiler()
                         .arg(__GNUC_MINOR__)
                         .arg(__GNUC_PATCHLEVEL__);
 #  if defined(__MINGW64__)
-    v += QStringLiteral(" · MinGW-w64 64 位");
+    v += I18n::translate(QStringLiteral(" · MinGW-w64 64 位"));
 #  elif defined(__MINGW32__)
-    v += QStringLiteral(" · MinGW 32 位");
+    v += I18n::translate(QStringLiteral(" · MinGW 32 位"));
 #  endif
     return v;
 #elif defined(_MSC_VER)
     return QStringLiteral("MSVC %1").arg(_MSC_VER);
 #else
-    return QStringLiteral("未知编译器");
+    return I18n::translate(QStringLiteral("未知编译器"));
 #endif
 }
 
@@ -201,7 +219,7 @@ QString AppInfo::qtVersion()
 QString AppInfo::architecture()
 {
     const QString arch = QSysInfo::buildCpuArchitecture();
-    return arch.isEmpty() ? QStringLiteral("未知架构") : arch;
+    return arch.isEmpty() ? I18n::translate(QStringLiteral("未知架构")) : arch;
 }
 
 QString AppInfo::buildType()

@@ -15,6 +15,7 @@
 #  include "app/AppController.h"
 #  include "app/AppInfo.h"
 #  include "app/AppSettings.h"
+#  include "app/I18n.h"
 #  include "app/UpdateChecker.h"
 #  include "core/ClipboardImage.h"
 #  include "core/Document.h"
@@ -47,6 +48,9 @@ void registerQt5QmlTypes()
     singleton("AppInfo", [](QQmlEngine *, QJSEngine *) -> QObject * { return new AppInfo(); });
     singleton("AppSettings", [](QQmlEngine *, QJSEngine *) -> QObject * {
         return AppSettings::instance();
+    });
+    singleton("I18n", [](QQmlEngine *, QJSEngine *) -> QObject * {
+        return I18n::instance();
     });
     singleton("UpdateChecker", [](QQmlEngine *, QJSEngine *) -> QObject * {
         return UpdateChecker::instance();

@@ -57,6 +57,8 @@ set(LITEMARK_SOURCES
     src/app/FileAssociation.h
     src/app/AppSettings.cpp
     src/app/AppSettings.h
+    src/app/I18n.cpp
+    src/app/I18n.h
     src/core/ClipboardImage.cpp
     src/core/ClipboardImage.h
     src/core/DirectoryScanner.cpp
@@ -217,11 +219,13 @@ target_include_directories(LiteMark PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/gbk
 )
 
-set_source_files_properties(qml/design/Tokens.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/design/Tokens.qml qml/design/Tr.qml PROPERTIES
+    QT_QML_SINGLETON_TYPE TRUE)
 
 set(LITEMARK_QML_FILES
     qml/Main.qml
     qml/design/Tokens.qml
+    qml/design/Tr.qml
     qml/design/Icon.qml
     qml/design/Logo.qml
     qml/design/IconData.js
@@ -325,6 +329,13 @@ if(LITEMARK_QT_MAJOR EQUAL 6)
         QML_FILES ${LITEMARK_QML_FILES}
         RESOURCES ${LITEMARK_QML_RESOURCES}
     )
+    qt_add_resources(LiteMark "litemark_i18n"
+        PREFIX "/i18n"
+        BASE "${CMAKE_CURRENT_SOURCE_DIR}/resources/i18n"
+        FILES
+            resources/i18n/zh_TW.json
+            resources/i18n/en.json
+    )
 
     target_link_libraries(LiteMark PRIVATE
         Qt6::Core
@@ -381,7 +392,7 @@ else()
         set(_qmldir_body "")
         foreach(_f IN LISTS _fs)
             get_filename_component(_name "${_f}" NAME_WE)
-            if(_name STREQUAL "Tokens")
+            if(_name STREQUAL "Tokens" OR _name STREQUAL "Tr")
                 string(APPEND _qmldir_body "singleton ${_name} 1.0 ${_name}.qml\n")
             else()
                 string(APPEND _qmldir_body "${_name} 1.0 ${_name}.qml\n")
@@ -394,7 +405,8 @@ else()
     string(APPEND _qrc_body "  </qresource>\n</RCC>\n")
     file(WRITE "${_qrc}" "${_qrc_body}")
     qt5_add_resources(LITEMARK_QRC_SOURCES "${_qrc}")
-    target_sources(LiteMark PRIVATE ${LITEMARK_QRC_SOURCES})
+    qt5_add_resources(LITEMARK_I18N_QRC resources/i18n/i18n.qrc)
+    target_sources(LiteMark PRIVATE ${LITEMARK_QRC_SOURCES} ${LITEMARK_I18N_QRC})
 
     target_link_libraries(LiteMark PRIVATE
         Qt5::Core

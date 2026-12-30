@@ -2,6 +2,7 @@
 
 #include "AppSettings.h"
 #include "FileAssociation.h"
+#include "I18n.h"
 #include "core/DocumentModel.h"
 #include "core/FileUtils.h"
 #include "core/MarkdownTreeModel.h"
@@ -120,7 +121,7 @@ AppController::AppController(QObject *parent)
     s_instance = this;
     connect(DocumentModel::instance(), &DocumentModel::openFailed, this,
             [this](const QString &path, const QString &reason) {
-                emit errorOccurred(QStringLiteral("无法打开 %1：%2").arg(path, reason));
+                emit errorOccurred(I18n::translate(QStringLiteral("无法打开 %1：%2")).arg(path, reason));
             });
 
     // 展开 / 折叠 / 切当前文件后 500ms 防抖写快照；退出时同步补一次。
@@ -206,9 +207,9 @@ void AppController::openPath(const QString &path)
     // 大文件读进来要几秒，消息里带上体量，用户才知道慢在哪一步。
     const qint64 bytes = info.size();
     beginBusy(bytes >= 1024 * 1024
-                      ? QStringLiteral("正在打开大文件（%1 MB）…")
+                      ? I18n::translate(QStringLiteral("正在打开大文件（%1 MB）…"))
                                 .arg(QString::number(double(bytes) / (1024.0 * 1024.0), 'f', 1))
-                      : QStringLiteral("正在打开…"));
+                      : I18n::translate(QStringLiteral("正在打开…")));
     // 等一帧再干活：遮罩要先被画出来。0ms 会抢在下一帧之前，遮罩等于没显示。
     QTimer::singleShot(40, this, [this, path] {
         openPathNow(path);
@@ -224,7 +225,7 @@ void AppController::openPathNow(const QString &path)
         return;
     }
     if (!fi.exists()) {
-        emit errorOccurred(QStringLiteral("文件不存在：%1").arg(path));
+        emit errorOccurred(I18n::translate(QStringLiteral("文件不存在：%1")).arg(path));
         return;
     }
     if (m_folderMode) {
@@ -335,7 +336,7 @@ void AppController::openUrl(const QUrl &url)
     if (url.scheme().compare(QStringLiteral("content"), Qt::CaseInsensitive) == 0) {
         const QString imported = importToLibrary(url);
         if (imported.isEmpty()) {
-            emit errorOccurred(QStringLiteral("无法读取所选文件"));
+            emit errorOccurred(I18n::translate(QStringLiteral("无法读取所选文件")));
             return;
         }
         openPath(imported);
@@ -344,7 +345,7 @@ void AppController::openUrl(const QUrl &url)
     if (url.isLocalFile()) {
         const QString path = url.toLocalFile();
         if (isNetworkUncPath(url, path)) {
-            emit errorOccurred(QStringLiteral("为保护安全，不打开网络共享路径文件（NTLM 风险）"));
+            emit errorOccurred(I18n::translate(QStringLiteral("为保护安全，不打开网络共享路径文件（NTLM 风险）")));
             return;
         }
         const QFileInfo fi(path);
@@ -353,7 +354,7 @@ void AppController::openUrl(const QUrl &url)
         else if (fi.exists())
             openPath(fi.absoluteFilePath());
         else
-            emit errorOccurred(QStringLiteral("文件不存在：%1").arg(path));
+            emit errorOccurred(I18n::translate(QStringLiteral("文件不存在：%1")).arg(path));
         return;
     }
     openExternal(url);
@@ -376,7 +377,7 @@ void AppController::openLink(const QUrl &url)
         const QString path = url.toLocalFile();
         // 先查 UNC（含 .md 链接）：file://evil-host/share/x.md 也会触发 SMB/NTLM 认证。
         if (isNetworkUncPath(url, path)) {
-            emit errorOccurred(QStringLiteral("为保护安全，不打开网络共享路径链接"));
+            emit errorOccurred(I18n::translate(QStringLiteral("为保护安全，不打开网络共享路径链接")));
             return;
         }
         const QString suffix = QFileInfo(path).suffix().toLower();
@@ -388,7 +389,7 @@ void AppController::openLink(const QUrl &url)
         else {
             // 非 Markdown 本地文件：禁止脚本/可执行文件与快捷方式。
             if (isExecutableOrScriptSuffix(suffix)) {
-                emit errorOccurred(QStringLiteral("为保护安全，不直接打开该本地文件链接（%1）").arg(suffix));
+                emit errorOccurred(I18n::translate(QStringLiteral("为保护安全，不直接打开该本地文件链接（%1）")).arg(suffix));
                 return;
             }
             QDesktopServices::openUrl(QUrl::fromLocalFile(path));
@@ -453,7 +454,7 @@ void AppController::openFileFromTree(const QString &path)
         DocumentModel::instance()->openPath(info.absoluteFilePath());
         return;
     }
-    beginBusy(QStringLiteral("正在打开…"));
+    beginBusy(I18n::translate(QStringLiteral("正在打开…")));
     QTimer::singleShot(40, this, [this, path] {
         DocumentModel::instance()->openPath(path);
         endBusy();
@@ -477,13 +478,13 @@ void AppController::openFolderInternal(const QString &path, const QStringList &e
 {
     const QFileInfo fi(path);
     if (!fi.exists() || !fi.isDir()) {
-        emit errorOccurred(QStringLiteral("目录不存在：%1").arg(path));
-        emit workspaceLoadFailed(path, QStringLiteral("目录不存在"));
+        emit errorOccurred(I18n::translate(QStringLiteral("目录不存在：%1")).arg(path));
+        emit workspaceLoadFailed(path, I18n::translate(QStringLiteral("目录不存在")));
         return;
     }
     if (!fi.isReadable()) {
-        emit errorOccurred(QStringLiteral("无法读取目录：%1").arg(path));
-        emit workspaceLoadFailed(path, QStringLiteral("无法读取目录"));
+        emit errorOccurred(I18n::translate(QStringLiteral("无法读取目录：%1")).arg(path));
+        emit workspaceLoadFailed(path, I18n::translate(QStringLiteral("无法读取目录")));
         return;
     }
     const QString absolute = fi.absoluteFilePath();
@@ -582,7 +583,7 @@ void AppController::openExternal(const QUrl &url)
     if (!isAllowedExternalHttpMail(url)) {
         const QString scheme = url.scheme().isEmpty() ? url.toString(QUrl::RemovePassword).left(30)
                                                       : url.scheme();
-        emit errorOccurred(QStringLiteral("已阻止不安全的链接协议“%1”（仅允许 http / https / mailto）")
+        emit errorOccurred(I18n::translate(QStringLiteral("已阻止不安全的链接协议“%1”（仅允许 http / https / mailto）"))
                                    .arg(scheme));
         return;
     }
@@ -623,16 +624,17 @@ bool AppController::openUserGuide()
 {
     const QString source = userGuideSource();
     if (source.isEmpty()) {
-        emit errorOccurred(QStringLiteral("操作指南尚未提供"));
+        emit errorOccurred(I18n::translate(QStringLiteral("操作指南尚未提供")));
         return false;
     }
     QString target = source;
     if (source.startsWith(QLatin1String(":/"))) {
         // 资源在 exe 内部，系统 PDF 阅读器打不开 qrc 路径，先释放到临时文件。
-        target = QDir(QDir::tempPath()).filePath(QStringLiteral("LiteMark-操作指南.pdf"));
+        target = QDir(QDir::tempPath())
+                .filePath(I18n::translate(QStringLiteral("LiteMark-操作指南.pdf")));
         QFile::remove(target);
         if (!QFile::copy(source, target)) {
-            emit errorOccurred(QStringLiteral("操作指南释放失败"));
+            emit errorOccurred(I18n::translate(QStringLiteral("操作指南释放失败")));
             return false;
         }
     }
@@ -645,7 +647,7 @@ void AppController::revealPath(const QString &path)
         return;
     const QFileInfo fi(path);
     if (!fi.exists()) {
-        emit errorOccurred(QStringLiteral("文件不存在：%1").arg(path));
+        emit errorOccurred(I18n::translate(QStringLiteral("文件不存在：%1")).arg(path));
         return;
     }
     const QString dir = fi.isDir() ? fi.absoluteFilePath() : fi.absolutePath();
@@ -697,12 +699,12 @@ void AppController::revealUrl(const QUrl &url)
 bool AppController::copyImage(const QUrl &url)
 {
     if (!url.isLocalFile()) {
-        emit errorOccurred(QStringLiteral("只能复制本地图片"));
+        emit errorOccurred(I18n::translate(QStringLiteral("只能复制本地图片")));
         return false;
     }
     const QImage image(url.toLocalFile());
     if (image.isNull()) {
-        emit errorOccurred(QStringLiteral("图片读取失败"));
+        emit errorOccurred(I18n::translate(QStringLiteral("图片读取失败")));
         return false;
     }
     if (QClipboard *clip = QGuiApplication::clipboard()) {
@@ -718,7 +720,7 @@ bool AppController::saveImageAs(const QUrl &url, const QUrl &target)
         return false;
     const QImage image(url.toLocalFile());
     if (image.isNull()) {
-        emit errorOccurred(QStringLiteral("图片读取失败"));
+        emit errorOccurred(I18n::translate(QStringLiteral("图片读取失败")));
         return false;
     }
     const QString path = target.toLocalFile();
@@ -727,7 +729,7 @@ bool AppController::saveImageAs(const QUrl &url, const QUrl &target)
         format = QStringLiteral("jpeg");
     const QByteArray fmt = format.isEmpty() ? QByteArray() : format.toLatin1();
     if (!image.save(path, fmt.isEmpty() ? nullptr : fmt.constData())) {
-        emit errorOccurred(QStringLiteral("保存图片失败"));
+        emit errorOccurred(I18n::translate(QStringLiteral("保存图片失败")));
         return false;
     }
     return true;
@@ -835,7 +837,7 @@ void AppController::requestStorageAccess()
     const int sdk = QNativeInterface::QAndroidApplication::sdkVersion();
     QJniObject ctx = androidContextObject();
     if (!ctx.isValid()) {
-        emit errorOccurred(QStringLiteral("无法获取系统上下文，请在系统设置中手动授予存储权限"));
+        emit errorOccurred(I18n::translate(QStringLiteral("无法获取系统上下文，请在系统设置中手动授予存储权限")));
         return;
     }
     if (sdk < 30) {
@@ -853,9 +855,9 @@ void AppController::requestStorageAccess()
                 "app/litemark/LiteMark/LiteMarkActivity", "openAppDetailsSettings",
                 "(Landroid/content/Context;)Z", ctx.object<jobject>());
         if (opened)
-            emit errorOccurred(QStringLiteral("已打开应用系统设置，请在“权限”中允许读取文件"));
+            emit errorOccurred(I18n::translate(QStringLiteral("已打开应用系统设置，请在“权限”中允许读取文件")));
         else
-            emit errorOccurred(QStringLiteral("无法打开权限设置页，请在系统设置中手动授予存储权限"));
+            emit errorOccurred(I18n::translate(QStringLiteral("无法打开权限设置页，请在系统设置中手动授予存储权限")));
         return;
     }
     // Android 11+：MANAGE_APP_ALL_FILES_ACCESS_PERMISSION（Java 内部处理非 Activity
@@ -864,7 +866,7 @@ void AppController::requestStorageAccess()
             "app/litemark/LiteMark/LiteMarkActivity", "openAllFilesSettings",
             "(Landroid/content/Context;)Z", ctx.object<jobject>());
     if (!opened)
-        emit errorOccurred(QStringLiteral("无法打开“所有文件访问”设置页，请在系统设置中手动授权"));
+        emit errorOccurred(I18n::translate(QStringLiteral("无法打开“所有文件访问”设置页，请在系统设置中手动授权")));
 #endif
 }
 
@@ -880,7 +882,7 @@ QString AppController::importToLibrary(const QUrl &url)
     const QString sourceUrl = QUrl(url.toString()).toString();
     const QString dir = AppSettings::instance()->dataPath() + QStringLiteral("/inbox");
     if (!QDir().mkpath(dir)) {
-        emit errorOccurred(QStringLiteral("无法创建应用内文档库目录：%1").arg(dir));
+        emit errorOccurred(I18n::translate(QStringLiteral("无法创建应用内文档库目录：%1")).arg(dir));
         return {};
     }
 
@@ -956,7 +958,7 @@ QString AppController::importToLibrary(const QUrl &url)
 
     QFile src(url.toString());
     if (!src.open(QIODevice::ReadOnly)) {
-        emit errorOccurred(QStringLiteral("无法读取所选文件：%1").arg(src.errorString()));
+        emit errorOccurred(I18n::translate(QStringLiteral("无法读取所选文件：%1")).arg(src.errorString()));
         return {};
     }
 
@@ -982,7 +984,7 @@ QString AppController::importToLibrary(const QUrl &url)
         if (!src.seek(0)) {
             src.close();
             if (!src.open(QIODevice::ReadOnly)) {
-                emit errorOccurred(QStringLiteral("无法重新读取所选文件"));
+                emit errorOccurred(I18n::translate(QStringLiteral("无法重新读取所选文件")));
                 return {};
             }
         }
@@ -994,13 +996,13 @@ QString AppController::importToLibrary(const QUrl &url)
             // 聚焦已有标签），把外部新版本留给用户手动“重新加载”，绝不悄悄丢稿。
             setSavedTargetForLocalPath(absPath, sourceUrl);
             openDoc->setSaveTargetUri(sourceUrl);
-            emit errorOccurred(QStringLiteral("原文件在外部有更新；已保留当前标签页中未保存的修改"));
+            emit errorOccurred(I18n::translate(QStringLiteral("原文件在外部有更新；已保留当前标签页中未保存的修改")));
             return absPath;
         }
 
         QSaveFile dst(absPath);
         if (!dst.open(QIODevice::WriteOnly)) {
-            emit errorOccurred(QStringLiteral("无法写入应用内文档库：%1").arg(dst.errorString()));
+            emit errorOccurred(I18n::translate(QStringLiteral("无法写入应用内文档库：%1")).arg(dst.errorString()));
             return {};
         }
         bool ok = true;
@@ -1018,7 +1020,7 @@ QString AppController::importToLibrary(const QUrl &url)
         }
         if (!ok || dst.error() != QFileDevice::NoError || !dst.commit()) {
             dst.cancelWriting();
-            emit errorOccurred(QStringLiteral("导入文件失败（写入未完成）"));
+            emit errorOccurred(I18n::translate(QStringLiteral("导入文件失败（写入未完成）")));
             return {};
         }
     }

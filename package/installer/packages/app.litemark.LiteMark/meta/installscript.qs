@@ -183,10 +183,43 @@ function addWizardWidgets()
     if (!installer.addWizardPage(component, "ReadyPage", QInstaller.ReadyForInstallation))
         console.log("添加安装摘要页失败");
 
-    setPageHeading("TargetPage", "安装位置：LiteMark");
-    setPageHeading("ReadyPage", "您正在安装：LiteMark");
+    setPageHeading("TargetPage", qsTranslate("installscript", "安装位置：LiteMark"));
+    setPageHeading("ReadyPage", qsTranslate("installscript", "您正在安装：LiteMark"));
     setUpTargetPage();
     setUpReadyPage();
+}
+
+// 脚本里的翻译统一用 qsTranslate 指定 context（Qt 6 下 qsTr 会按 file:// 完整路径取上下文，
+// 匹配不到 installscript.qs 的 context）；翻译器加载/切换后 QtIFW 会回调这里刷新动态文案。
+Component.prototype.retranslateUi = function()
+{
+    setPageHeading("TargetPage", qsTranslate("installscript", "安装位置：LiteMark"));
+    var page = pageWidget("TargetPage");
+    if (page && page.ExistingLabel)
+        refreshExistingLabel(page);
+    setUpReadyPage();
+};
+
+function refreshExistingLabel(page)
+{
+    if (component.existingVersion === "" || !page.ExistingLabel)
+        return;
+
+    page.ExistingLabel.text = "<span style='color:#34D399; font-weight:600'>"
+        + trReplace(qsTranslate("installscript", "检测到已安装的 LiteMark %1"), "%1", component.existingVersion)
+        + "</span>" + qsTranslate("installscript", "，将覆盖安装到上面的目录。")
+        + "<br/><span style='color:#A3A19B'>" + qsTranslate("installscript", "此前的设置和最近打开记录会保留。") + "</span>";
+    page.ExistingLabel.visible = true;
+}
+
+function trReplace(text, token, value)
+{
+    return String(text).split(token).join(String(value));
+}
+
+function installSizeText()
+{
+    return "@INSTALLSIZE@";
 }
 
 function setUpTargetPage()
@@ -203,12 +236,7 @@ function setUpTargetPage()
     page.TargetEdit.editingFinished.connect(this, onTargetCommitted);
     page.BrowseButton.clicked.connect(this, browseTarget);
 
-    if (component.existingVersion === "" || !page.ExistingLabel)
-        return;
-    page.ExistingLabel.text = "<span style='color:#34D399; font-weight:600'>检测到已安装的 LiteMark "
-        + component.existingVersion + "</span>，将覆盖安装到上面的目录。"
-        + "<br/><span style='color:#A3A19B'>此前的设置和最近打开记录会保留。</span>";
-    page.ExistingLabel.visible = true;
+    refreshExistingLabel(page);
 }
 
 function setUpReadyPage()
@@ -217,7 +245,7 @@ function setUpReadyPage()
     if (!page)
         return;
 
-    setPageHeading("ReadyPage", "您正在安装：LiteMark（占用 @INSTALLSIZE@）");
+    setPageHeading("ReadyPage", trReplace(qsTranslate("installscript", "您正在安装：LiteMark（占用 %1）"), "%1", installSizeText()));
 }
 
 // 目录末级不是 LiteMark 时，自动装到它下面的子文件夹。
@@ -268,7 +296,7 @@ function browseTarget()
     var page = pageWidget("TargetPage");
     if (!page)
         return;
-    var chosen = QFileDialog.getExistingDirectory("选择安装目录",
+    var chosen = QFileDialog.getExistingDirectory(qsTranslate("installscript", "选择安装目录"),
         nativePath(page.TargetEdit.text));
     if (chosen !== "")
         page.TargetEdit.text = nativePath(chosen);

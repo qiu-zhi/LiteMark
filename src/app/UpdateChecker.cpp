@@ -1,6 +1,7 @@
 #include "UpdateChecker.h"
 
 #include "AppInfo.h"
+#include "I18n.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -233,7 +234,7 @@ UpdateChecker::UpdateChecker(QObject *parent)
         if (!m_downloading || !m_downloadReply)
             return;
         // 超时不直接当“下载失败”弹窗：打上中断标记（保留 .part 断点），由 finished 分支决定
-        m_downloadFailureReason = QStringLiteral("连接超时（60 秒未收到数据）");
+        m_downloadFailureReason = I18n::translate(QStringLiteral("连接超时（60 秒未收到数据）"));
         m_downloadReply->abort();
     });
 
@@ -542,11 +543,11 @@ bool UpdateChecker::isTransportAllowed(const QUrl &url) const
 QString UpdateChecker::transportErrorMessage(const QUrl &url) const
 {
     if (!url.isValid() || url.host().isEmpty())
-        return QStringLiteral("地址无效（%1）").arg(url.toString());
+        return I18n::translate(QStringLiteral("地址无效（%1）")).arg(url.toString());
     if (url.scheme().compare(QStringLiteral("http"), Qt::CaseInsensitive) == 0)
-        return QStringLiteral("拒绝通过明文 HTTP 访问非本机地址 %1：更新源必须使用 HTTPS")
+        return I18n::translate(QStringLiteral("拒绝通过明文 HTTP 访问非本机地址 %1：更新源必须使用 HTTPS"))
                 .arg(url.host());
-    return QStringLiteral("不支持的非安全协议 %1（仅支持 HTTPS）").arg(url.scheme());
+    return I18n::translate(QStringLiteral("不支持的非安全协议 %1（仅支持 HTTPS）")).arg(url.scheme());
 }
 
 QByteArray UpdateChecker::tokenHeaderFor(const QUrl &url) const
@@ -578,12 +579,12 @@ bool UpdateChecker::isRedirectAllowed(const QUrl &from, const QUrl &to, QString 
     if (from.scheme().compare(QStringLiteral("https"), Qt::CaseInsensitive) == 0
         && to.scheme().compare(QStringLiteral("http"), Qt::CaseInsensitive) == 0) {
         if (reason)
-            *reason = QStringLiteral("拒绝 HTTPS→HTTP 不安全降级重定向");
+            *reason = I18n::translate(QStringLiteral("拒绝 HTTPS→HTTP 不安全降级重定向"));
         return false;
     }
     if (!to.userInfo().isEmpty()) {
         if (reason)
-            *reason = QStringLiteral("拒绝含内嵌账号密码的重定向地址");
+            *reason = I18n::translate(QStringLiteral("拒绝含内嵌账号密码的重定向地址"));
         return false;
     }
     return true;
@@ -633,24 +634,24 @@ void UpdateChecker::checkForUpdates()
 
     const QString current = currentVersion();
     if (resolveRepository().isEmpty()) {
-        setStatus(QStringLiteral("检查更新失败（当前版本 %1）：未配置更新源仓库").arg(current));
+        setStatus(I18n::translate(QStringLiteral("检查更新失败（当前版本 %1）：未配置更新源仓库")).arg(current));
         return;
     }
     const QUrl api = releaseApiUrl();
     if (!api.isValid()) {
-        setStatus(QStringLiteral("检查更新失败（当前版本 %1）：更新源地址无效（%2）")
+        setStatus(I18n::translate(QStringLiteral("检查更新失败（当前版本 %1）：更新源地址无效（%2）"))
                           .arg(current, resolveRepository()));
         return;
     }
     if (!isTransportAllowed(api)) {
-        setStatus(QStringLiteral("检查更新失败（当前版本 %1）：%2")
+        setStatus(I18n::translate(QStringLiteral("检查更新失败（当前版本 %1）：%2"))
                           .arg(current, transportErrorMessage(api)));
         return;
     }
 
     m_checking = true;
     emit stateChanged();
-    setStatus(QStringLiteral("正在检查更新…（当前版本 %1）").arg(current));
+    setStatus(I18n::translate(QStringLiteral("正在检查更新…（当前版本 %1）")).arg(current));
     startCheckRequest(api, 5);
 }
 
@@ -690,15 +691,15 @@ void UpdateChecker::startCheckRequest(const QUrl &url, int redirectsLeft, const 
             m_checking = false;
             emit stateChanged();
             if (reason.isEmpty())
-                reason = QStringLiteral("重定向次数过多或地址无效");
-            setStatus(QStringLiteral("检查更新失败（当前版本 %1）：重定向被拒绝：%2")
+                reason = I18n::translate(QStringLiteral("重定向次数过多或地址无效"));
+            setStatus(I18n::translate(QStringLiteral("检查更新失败（当前版本 %1）：重定向被拒绝：%2"))
                               .arg(currentVersion(), reason));
             return;
         }
         if (needsDnsFallback(url, pinnedIp, reply->error(), http)) {
             reply->deleteLater();
             const quint64 gen = m_retryGeneration;
-            setStatus(QStringLiteral("检测到本地 DNS 解析异常，正在通过安全备用通道重试…"));
+            setStatus(I18n::translate(QStringLiteral("检测到本地 DNS 解析异常，正在通过安全备用通道重试…")));
             retryWithDoh(url, [this, url, redirectsLeft, gen](const QString &ip, bool ok) {
                 if (gen != m_retryGeneration)
                     return;
@@ -707,7 +708,7 @@ void UpdateChecker::startCheckRequest(const QUrl &url, int redirectsLeft, const 
                 } else {
                     m_checking = false;
                     emit stateChanged();
-                    setStatus(QStringLiteral("检查更新失败（当前版本 %1）：Connection refused（域名解析异常，备用解析亦失败）")
+                    setStatus(I18n::translate(QStringLiteral("检查更新失败（当前版本 %1）：Connection refused（域名解析异常，备用解析亦失败）"))
                                       .arg(currentVersion()));
                 }
             });
@@ -801,18 +802,18 @@ void UpdateChecker::handleCheckFinished(QNetworkReply *reply)
     const QString current = currentVersion();
     const QByteArray payload = reply->readAll();
     if (reply->property("litemarkTimedOut").toBool()) {
-        setStatus(QStringLiteral("检查更新失败（当前版本 %1）：请求超时").arg(current));
+        setStatus(I18n::translate(QStringLiteral("检查更新失败（当前版本 %1）：请求超时")).arg(current));
         return;
     }
     if (reply->error() != QNetworkReply::NoError) {
         const int http = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         QString detail = reply->errorString().trimmed();
         if (http == 404) {
-            detail = QStringLiteral("未找到发布信息（仓库不可访问或尚无 Release）");
+            detail = I18n::translate(QStringLiteral("未找到发布信息（仓库不可访问或尚无 Release）"));
         } else if (http > 0) {
             detail = QStringLiteral("HTTP %1：%2").arg(http).arg(detail);
         }
-        setStatus(QStringLiteral("检查更新失败（当前版本 %1）：%2").arg(current, detail));
+        setStatus(I18n::translate(QStringLiteral("检查更新失败（当前版本 %1）：%2")).arg(current, detail));
         return;
     }
     parseRelease(payload);
@@ -894,7 +895,7 @@ void UpdateChecker::parseRelease(const QByteArray &payload)
     QJsonParseError parseError{};
     const QJsonDocument doc = QJsonDocument::fromJson(payload, &parseError);
     if (parseError.error != QJsonParseError::NoError) {
-        setStatus(QStringLiteral("检查更新失败（当前版本 %1）：发布信息不是有效的 JSON").arg(current));
+        setStatus(I18n::translate(QStringLiteral("检查更新失败（当前版本 %1）：发布信息不是有效的 JSON")).arg(current));
         return;
     }
 
@@ -920,12 +921,12 @@ void UpdateChecker::parseRelease(const QByteArray &payload)
             }
         }
         if (best.isEmpty()) {
-            setStatus(QStringLiteral("检查更新失败（当前版本 %1）：尚未发布可用版本").arg(current));
+            setStatus(I18n::translate(QStringLiteral("检查更新失败（当前版本 %1）：尚未发布可用版本")).arg(current));
             return;
         }
         release = best;
     } else {
-        setStatus(QStringLiteral("检查更新失败（当前版本 %1）：发布信息格式不正确").arg(current));
+        setStatus(I18n::translate(QStringLiteral("检查更新失败（当前版本 %1）：发布信息格式不正确")).arg(current));
         return;
     }
 
@@ -934,7 +935,7 @@ void UpdateChecker::parseRelease(const QByteArray &payload)
             : release.value(QStringLiteral("tag_name")).toString().trimmed();
     const QString latest = cleanVersion(tag);
     if (latest.isEmpty() || versionParts(latest).isEmpty()) {
-        setStatus(QStringLiteral("检查更新失败（当前版本 %1）：发布版本号无法识别").arg(current));
+        setStatus(I18n::translate(QStringLiteral("检查更新失败（当前版本 %1）：发布版本号无法识别")).arg(current));
         return;
     }
 
@@ -954,7 +955,7 @@ void UpdateChecker::parseRelease(const QByteArray &payload)
         m_checksumApiUrl.clear();
         m_assetSize = 0;
         emit releaseChanged();
-        setStatus(QStringLiteral("当前版本 %1 已是最新（最新发布 %2）").arg(current, latest));
+        setStatus(I18n::translate(QStringLiteral("当前版本 %1 已是最新（最新发布 %2）")).arg(current, latest));
         return;
     }
 
@@ -1014,14 +1015,15 @@ void UpdateChecker::parseRelease(const QByteArray &payload)
 
     emit releaseChanged();
     if (m_assetUrl.isEmpty()) {
-        setStatus(QStringLiteral("发现新版本 %1（当前版本 %2），但当前平台没有匹配的安装包")
+        setStatus(I18n::translate(QStringLiteral("发现新版本 %1（当前版本 %2），但当前平台没有匹配的安装包"))
                           .arg(latest, current));
     } else if (m_assetDigest.isEmpty() && m_checksumUrl.isEmpty()) {
-        setStatus(QStringLiteral("发现新版本 %1（当前版本 %2），但 Release 缺少 SHA-256 校验信息"
-                                 "（未提供 asset digest 或 SHA256SUMS.txt），为保证安全暂不可自动下载")
+        setStatus(I18n::translate(QStringLiteral(
+                          "发现新版本 %1（当前版本 %2），但 Release 缺少 SHA-256 校验信息"
+                          "（未提供 asset digest 或 SHA256SUMS.txt），为保证安全暂不可自动下载"))
                           .arg(latest, current));
     } else {
-        setStatus(QStringLiteral("发现新版本 %1（当前版本 %2），可下载更新").arg(latest, current));
+        setStatus(I18n::translate(QStringLiteral("发现新版本 %1（当前版本 %2），可下载更新")).arg(latest, current));
     }
 }
 
@@ -1197,7 +1199,7 @@ void UpdateChecker::downloadFromMirror(bool resumeExisting)
     if (m_latestVersion.isEmpty()) {
         m_downloadInterrupted = false;
         emit downloadChanged();
-        setStatus(QStringLiteral("下载失败：尚未获取到版本信息，请先点「检查更新」"));
+        setStatus(I18n::translate(QStringLiteral("下载失败：尚未获取到版本信息，请先点「检查更新」")));
         return;
     }
 
@@ -1286,16 +1288,16 @@ void UpdateChecker::downloadCurrentAsset(bool resumeExisting)
     if (m_downloading)
         return;
     if (!canDownload()) {
-        setStatus(QStringLiteral("下载失败：没有可用的安装包下载地址"));
+        setStatus(I18n::translate(QStringLiteral("下载失败：没有可用的安装包下载地址")));
         return;
     }
     const QUrl url = assetDownloadUrl();
     if (!url.isValid() || url.isEmpty()) {
-        setStatus(QStringLiteral("下载失败：安装包地址无效"));
+        setStatus(I18n::translate(QStringLiteral("下载失败：安装包地址无效")));
         return;
     }
     if (!isTransportAllowed(url)) {
-        setStatus(QStringLiteral("下载失败：") + transportErrorMessage(url));
+        setStatus(I18n::translate(QStringLiteral("下载失败：")) + transportErrorMessage(url));
         return;
     }
 
@@ -1348,11 +1350,11 @@ void UpdateChecker::startChecksumFetchForCurrentAsset()
         sumIsApi = false;
     }
     if (sumUrl.isEmpty() || !sumUrl.isValid()) {
-        setStatus(QStringLiteral("下载失败：发布页缺少 SHA-256 校验信息，已拒绝下载"));
+        setStatus(I18n::translate(QStringLiteral("下载失败：发布页缺少 SHA-256 校验信息，已拒绝下载")));
         return;
     }
     if (!isTransportAllowed(sumUrl)) {
-        setStatus(QStringLiteral("下载失败：校验文件地址不受支持（") + transportErrorMessage(sumUrl)
+        setStatus(I18n::translate(QStringLiteral("下载失败：校验文件地址不受支持（")) + transportErrorMessage(sumUrl)
                   + QStringLiteral("）"));
         return;
     }
@@ -1364,7 +1366,7 @@ void UpdateChecker::startChecksumFetchForCurrentAsset()
     m_speedBps = 0;
     emit stateChanged();
     emit downloadChanged();
-    setStatus(QStringLiteral("正在获取 SHA-256 校验信息…"));
+    setStatus(I18n::translate(QStringLiteral("正在获取 SHA-256 校验信息…")));
     startChecksumRequest(sumUrl, sumIsApi, 5);
 }
 
@@ -1387,7 +1389,7 @@ void UpdateChecker::startChecksumRequest(const QUrl &url, bool apiAccept, int re
         m_downloadIdleTimer->start();
         collected->append(reply->readAll());
         if (collected->size() > (1 << 20)) {
-            m_downloadFailureReason = QStringLiteral("SHA-256 校验文件异常过大，已拒绝");
+            m_downloadFailureReason = I18n::translate(QStringLiteral("SHA-256 校验文件异常过大，已拒绝"));
             reply->abort();
         }
     });
@@ -1422,11 +1424,11 @@ void UpdateChecker::startChecksumRequest(const QUrl &url, bool apiAccept, int re
             emit stateChanged();
             emit downloadChanged();
             if (wasCancelled)
-                setStatus(QStringLiteral("已取消下载"));
+                setStatus(I18n::translate(QStringLiteral("已取消下载")));
             else
-                setStatus(QStringLiteral("下载失败：SHA-256 校验文件重定向被拒绝（%1）")
-                                  .arg(redirectsLeft <= 0 ? QStringLiteral("重定向次数过多")
-                                                         : (reason.isEmpty() ? QStringLiteral("地址无效") : reason)));
+                setStatus(I18n::translate(QStringLiteral("下载失败：SHA-256 校验文件重定向被拒绝（%1）"))
+                                  .arg(redirectsLeft <= 0 ? I18n::translate(QStringLiteral("重定向次数过多"))
+                                                         : (reason.isEmpty() ? I18n::translate(QStringLiteral("地址无效")) : reason)));
             reply->deleteLater();
             return;
         }
@@ -1442,7 +1444,7 @@ void UpdateChecker::startChecksumRequest(const QUrl &url, bool apiAccept, int re
         if (wasCancelled) {
             // 主动取消：清掉 .part 等临时状态并立刻发 downloadCancelled（不弹错误框）。
             resetDownloadState(true);
-            setStatus(QStringLiteral("已取消下载"));
+            setStatus(I18n::translate(QStringLiteral("已取消下载")));
             emit downloadCancelled();
             return;
         }
@@ -1454,7 +1456,7 @@ void UpdateChecker::startChecksumRequest(const QUrl &url, bool apiAccept, int re
                 if (ok) {
                     startChecksumRequest(url, apiAccept, redirectsLeft, ip);
                 } else {
-                    failDownloadInternal(QStringLiteral("无法下载 SHA-256 校验文件：%1（备用解析亦失败）").arg(netErr), true);
+                    failDownloadInternal(I18n::translate(QStringLiteral("无法下载 SHA-256 校验文件：%1（备用解析亦失败）")).arg(netErr), true);
                 }
             });
             return;
@@ -1464,12 +1466,12 @@ void UpdateChecker::startChecksumRequest(const QUrl &url, bool apiAccept, int re
             return;
         }
         if (!netErr.isEmpty()) {
-            failDownloadInternal(QStringLiteral("无法下载 SHA-256 校验文件：%1").arg(netErr), true);
+            failDownloadInternal(I18n::translate(QStringLiteral("无法下载 SHA-256 校验文件：%1")).arg(netErr), true);
             return;
         }
         const QString fileHash = findChecksumForFile(*collected, m_assetName);
         if (fileHash.isEmpty()) {
-            failDownloadInternal(QStringLiteral("校验文件里找不到 %1 的 SHA-256 记录，已拒绝安装").arg(m_assetName), false);
+            failDownloadInternal(I18n::translate(QStringLiteral("校验文件里找不到 %1 的 SHA-256 记录，已拒绝安装")).arg(m_assetName), false);
             return;
         }
         beginPackageDownload(fileHash);
@@ -1491,7 +1493,7 @@ void UpdateChecker::beginPackageDownload(const QString &expectedSha256, bool res
         m_downloadFile = nullptr;
     }
     if (!isValidSha256Hex(expectedSha256)) {
-        failDownloadInternal(QStringLiteral("缺少有效的 SHA-256 校验值，已拒绝下载"), false);
+        failDownloadInternal(I18n::translate(QStringLiteral("缺少有效的 SHA-256 校验值，已拒绝下载")), false);
         return;
     }
 
@@ -1499,7 +1501,7 @@ void UpdateChecker::beginPackageDownload(const QString &expectedSha256, bool res
     if (!url.isValid() || url.isEmpty() || !isTransportAllowed(url)) {
         failDownloadInternal(url.isValid() && !url.isEmpty()
                              ? transportErrorMessage(url)
-                             : QStringLiteral("安装包地址无效"), false);
+                             : I18n::translate(QStringLiteral("安装包地址无效")), false);
         return;
     }
     const bool useApiUrl = !m_assetApiUrl.trimmed().isEmpty() && url == QUrl(m_assetApiUrl.trimmed());
@@ -1513,7 +1515,7 @@ void UpdateChecker::beginPackageDownload(const QString &expectedSha256, bool res
 
     const QString dirPath = downloadDirectory();
     if (!QDir().mkpath(dirPath)) {
-        failDownloadInternal(QStringLiteral("无法创建下载目录 %1").arg(QDir::toNativeSeparators(dirPath)), false);
+        failDownloadInternal(I18n::translate(QStringLiteral("无法创建下载目录 %1")).arg(QDir::toNativeSeparators(dirPath)), false);
         return;
     }
     const QString finalPath = QDir(dirPath).absoluteFilePath(fileName);
@@ -1548,7 +1550,7 @@ void UpdateChecker::beginPackageDownload(const QString &expectedSha256, bool res
 
     emit stateChanged();
     emit downloadChanged();
-    setStatus(QStringLiteral("正在下载 %1（%2%）").arg(fileName)
+    setStatus(I18n::translate(QStringLiteral("正在下载 %1（%2%）")).arg(fileName)
                   .arg(qRound(m_progress * 100)));
     startPackageRequest(url, tempPath, finalPath, expectedSha256, useApiUrl, 5, QString(), offset);
 }
@@ -1566,7 +1568,7 @@ void UpdateChecker::startPackageRequest(const QUrl &url, const QString &tempPath
         m_downloadFile->close();
         m_downloadFile->deleteLater();
         m_downloadFile = nullptr;
-        failDownloadInternal(QStringLiteral("无法写入 %1（%2）")
+        failDownloadInternal(I18n::translate(QStringLiteral("无法写入 %1（%2）"))
                              .arg(QDir::toNativeSeparators(tempPath), err), false);
         return;
     }
@@ -1613,7 +1615,7 @@ void UpdateChecker::startPackageRequest(const QUrl &url, const QString &tempPath
         if (chunk.isEmpty())
             return;
         if (m_downloadFile->write(chunk) != chunk.size()) {
-            m_downloadFailureReason = QStringLiteral("写入磁盘失败（可能磁盘空间不足）：%1")
+            m_downloadFailureReason = I18n::translate(QStringLiteral("写入磁盘失败（可能磁盘空间不足）：%1"))
                                               .arg(m_downloadFile->errorString());
             reply->abort();
         }
@@ -1667,13 +1669,13 @@ void UpdateChecker::startPackageRequest(const QUrl &url, const QString &tempPath
                 && file->write(tail) != tail.size()) {
                 ioOk = false;
                 if (m_downloadFailureReason.isEmpty())
-                    m_downloadFailureReason = QStringLiteral("写入末尾数据失败：%1").arg(file->errorString());
+                    m_downloadFailureReason = I18n::translate(QStringLiteral("写入末尾数据失败：%1")).arg(file->errorString());
             }
             if (file->isOpen()) {
                 if (!file->flush() || file->error() != QFileDevice::NoError) {
                     ioOk = false;
                     if (m_downloadFailureReason.isEmpty())
-                        m_downloadFailureReason = QStringLiteral("保存文件到磁盘失败（flush）：%1")
+                        m_downloadFailureReason = I18n::translate(QStringLiteral("保存文件到磁盘失败（flush）：%1"))
                                                           .arg(file->errorString());
                 }
                 file->close();
@@ -1711,9 +1713,9 @@ void UpdateChecker::startPackageRequest(const QUrl &url, const QString &tempPath
             QFile::remove(tempPath);
             emit stateChanged();
             emit downloadChanged();
-            setStatus(QStringLiteral("下载失败：重定向被拒绝（%1）")
-                              .arg(redirectsLeft <= 0 ? QStringLiteral("重定向次数过多")
-                                                     : (reason.isEmpty() ? QStringLiteral("地址无效") : reason)));
+            setStatus(I18n::translate(QStringLiteral("下载失败：重定向被拒绝（%1）"))
+                              .arg(redirectsLeft <= 0 ? I18n::translate(QStringLiteral("重定向次数过多"))
+                                                     : (reason.isEmpty() ? I18n::translate(QStringLiteral("地址无效")) : reason)));
             reply->deleteLater();
             return;
         }
@@ -1738,7 +1740,7 @@ void UpdateChecker::startPackageRequest(const QUrl &url, const QString &tempPath
             m_downloadedPath.clear();
             emit stateChanged();
             emit downloadChanged();
-            setStatus(QStringLiteral("已取消下载"));
+            setStatus(I18n::translate(QStringLiteral("已取消下载")));
             emit downloadCancelled();
             reply->deleteLater();
             return;
@@ -1757,7 +1759,7 @@ void UpdateChecker::startPackageRequest(const QUrl &url, const QString &tempPath
             if (needsDnsFallback(url, pinnedIp, reply->error(), httpStatus)) {
                 reply->deleteLater();
                 const quint64 gen = m_retryGeneration;
-                setStatus(QStringLiteral("正在重试连接…"));
+                setStatus(I18n::translate(QStringLiteral("正在重试连接…")));
                 retryWithDoh(url, [this, url, tempPath, finalPath, expectedSha256, apiAccept, redirectsLeft, gen, resumeOffset, err](const QString &ip, bool ok) {
                     if (gen != m_retryGeneration)
                         return;
@@ -1790,7 +1792,7 @@ void UpdateChecker::startPackageRequest(const QUrl &url, const QString &tempPath
             m_progress = 0.0;
             emit stateChanged();
             emit downloadChanged();
-            setStatus(QStringLiteral("下载失败：安装包大小不符（期望 %1 字节，实际 %2 字节），已删除")
+            setStatus(I18n::translate(QStringLiteral("下载失败：安装包大小不符（期望 %1 字节，实际 %2 字节），已删除"))
                               .arg(m_assetSize).arg(actualSize));
             reply->deleteLater();
             return;
@@ -1802,7 +1804,7 @@ void UpdateChecker::startPackageRequest(const QUrl &url, const QString &tempPath
             m_progress = 0.0;
             emit stateChanged();
             emit downloadChanged();
-            setStatus(QStringLiteral("下载失败：安装包 SHA-256 校验不一致，已删除损坏/被篡改的安装包"));
+            setStatus(I18n::translate(QStringLiteral("下载失败：安装包 SHA-256 校验不一致，已删除损坏/被篡改的安装包")));
             reply->deleteLater();
             return;
         }
@@ -1814,7 +1816,7 @@ void UpdateChecker::startPackageRequest(const QUrl &url, const QString &tempPath
             m_progress = 0.0;
             emit stateChanged();
             emit downloadChanged();
-            setStatus(QStringLiteral("下载失败：无法保存到 %1").arg(QDir::toNativeSeparators(finalPath)));
+            setStatus(I18n::translate(QStringLiteral("下载失败：无法保存到 %1")).arg(QDir::toNativeSeparators(finalPath)));
             reply->deleteLater();
             return;
         }
@@ -1824,7 +1826,7 @@ void UpdateChecker::startPackageRequest(const QUrl &url, const QString &tempPath
         m_progress = 1.0;
         emit stateChanged();
         emit downloadChanged();
-        setStatus(QStringLiteral("更新包已下载并通过 SHA-256 校验：点击“安装”开始安装"));
+        setStatus(I18n::translate(QStringLiteral("更新包已下载并通过 SHA-256 校验：点击“安装”开始安装")));
         reply->deleteLater();
     });
 }
@@ -1865,7 +1867,7 @@ void UpdateChecker::failDownloadInternal(const QString &reason, bool isNetworkFa
         }
         emit stateChanged();
         emit downloadChanged();
-        setStatus(QStringLiteral("当前 GitHub 源连接较慢或已中断，可切换备用下载源下载"));
+        setStatus(I18n::translate(QStringLiteral("当前 GitHub 源连接较慢或已中断，可切换备用下载源下载")));
         return;
     }
 
@@ -1876,8 +1878,8 @@ void UpdateChecker::failDownloadInternal(const QString &reason, bool isNetworkFa
     m_progress = 0.0;
     emit stateChanged();
     emit downloadChanged();
-    setStatus(reason.startsWith(QStringLiteral("下载失败")) ? reason
-                                                           : QStringLiteral("下载失败：") + reason);
+    setStatus(reason.startsWith(I18n::translate(QStringLiteral("下载失败"))) ? reason
+                                                           : I18n::translate(QStringLiteral("下载失败：")) + reason);
 }
 
 void UpdateChecker::cancelDownload()
@@ -1885,7 +1887,7 @@ void UpdateChecker::cancelDownload()
     if (!m_downloading) {
         if (m_downloadInterrupted) {
             m_downloadInterrupted = false;
-            setStatus(QStringLiteral("已取消下载"));
+            setStatus(I18n::translate(QStringLiteral("已取消下载")));
             emit downloadChanged();
         }
         return;
@@ -1903,7 +1905,7 @@ void UpdateChecker::cancelDownload()
     }
     m_downloadCancelled = false;
     resetDownloadState(true);
-    setStatus(QStringLiteral("已取消下载"));
+    setStatus(I18n::translate(QStringLiteral("已取消下载")));
     emit downloadCancelled();
 }
 
@@ -1929,7 +1931,7 @@ bool UpdateChecker::installUpdate()
             QFile::remove(m_downloadedPath);
             resetDownloadState(true);
             emit releaseChanged();
-            setStatus(QStringLiteral("安装包在下载后被修改，已删除，请重新下载"));
+            setStatus(I18n::translate(QStringLiteral("安装包在下载后被修改，已删除，请重新下载")));
             return false;
         }
     }
@@ -1944,15 +1946,15 @@ bool UpdateChecker::installUpdate()
                 "(Landroid/content/Context;Ljava/lang/String;)I",
                 ctx.object<jobject>(), jpath.object<jstring>());
         if (result == 2) {
-            setStatus(QStringLiteral("已打开“安装未知应用”授权页；请允许后返回，再点一次「安装更新」"));
+            setStatus(I18n::translate(QStringLiteral("已打开“安装未知应用”授权页；请允许后返回，再点一次「安装更新」")));
         } else if (result == 1) {
-            setStatus(QStringLiteral("已打开系统安装界面"));
+            setStatus(I18n::translate(QStringLiteral("已打开系统安装界面")));
         } else {
-            setStatus(QStringLiteral("无法启动安装器，请在系统设置中允许 LiteMark 安装未知应用"));
+            setStatus(I18n::translate(QStringLiteral("无法启动安装器，请在系统设置中允许 LiteMark 安装未知应用")));
         }
         return result != 0;
     }
-    setStatus(QStringLiteral("无法启动安装器：缺少 Android 上下文"));
+    setStatus(I18n::translate(QStringLiteral("无法启动安装器：缺少 Android 上下文")));
     return false;
 #elif defined(Q_OS_WIN)
     // 进入未保存确认弹窗前先验一次哈希，避免已被篡改的包白白触发关窗确认链。
@@ -1960,7 +1962,7 @@ bool UpdateChecker::installUpdate()
         && sha256HexForFile(m_downloadedPath).compare(m_verifiedSha256, Qt::CaseInsensitive) != 0) {
         QFile::remove(m_downloadedPath);
         resetDownloadState(true);
-        setStatus(QStringLiteral("安装包在下载后被修改，已删除，请重新下载"));
+        setStatus(I18n::translate(QStringLiteral("安装包在下载后被修改，已删除，请重新下载")));
         return false;
     }
     // Windows 不能 QCoreApplication::quit() 强退（会绕过 QML 未保存文档确认导致丢稿），
@@ -1975,7 +1977,7 @@ bool UpdateChecker::installUpdate()
         && sha256HexForFile(m_downloadedPath).compare(m_verifiedSha256, Qt::CaseInsensitive) != 0) {
         QFile::remove(m_downloadedPath);
         resetDownloadState(true);
-        setStatus(QStringLiteral("安装包在下载后被修改，已删除，请重新下载"));
+        setStatus(I18n::translate(QStringLiteral("安装包在下载后被修改，已删除，请重新下载")));
         return false;
     }
     const QString zipPath = m_downloadedPath;
@@ -1984,7 +1986,7 @@ bool UpdateChecker::installUpdate()
             .absoluteFilePath(QStringLiteral("LiteMark-%1-macos").arg(versionTag));
     QDir(stagingDir).removeRecursively();
     if (!QDir().mkpath(stagingDir)) {
-        setStatus(QStringLiteral("无法创建更新解压目录：%1").arg(QDir::toNativeSeparators(stagingDir)));
+        setStatus(I18n::translate(QStringLiteral("无法创建更新解压目录：%1")).arg(QDir::toNativeSeparators(stagingDir)));
         return false;
     }
     QProcess ditto;
@@ -1993,7 +1995,7 @@ bool UpdateChecker::installUpdate()
     if (!ditto.waitForStarted(5000) || !ditto.waitForFinished(120000)
         || ditto.exitStatus() != QProcess::NormalExit || ditto.exitCode() != 0) {
         QDir(stagingDir).removeRecursively();
-        setStatus(QStringLiteral("解压更新包失败，请手动打开下载的压缩包"));
+        setStatus(I18n::translate(QStringLiteral("解压更新包失败，请手动打开下载的压缩包")));
         return false;
     }
     QString appPath;
@@ -2008,20 +2010,20 @@ bool UpdateChecker::installUpdate()
     }
     if (appPath.isEmpty()) {
         QDir(stagingDir).removeRecursively();
-        setStatus(QStringLiteral("更新包中没有找到 LiteMark.app，请手动打开下载的压缩包"));
+        setStatus(I18n::translate(QStringLiteral("更新包中没有找到 LiteMark.app，请手动打开下载的压缩包")));
         return false;
     }
     if (!QProcess::startDetached(QStringLiteral("/usr/bin/open"),
                                  { QStringLiteral("-R"), appPath })) {
-        setStatus(QStringLiteral("更新包已解压到 %1，但无法打开访达")
+        setStatus(I18n::translate(QStringLiteral("更新包已解压到 %1，但无法打开访达"))
                           .arg(QDir::toNativeSeparators(stagingDir)));
         return false;
     }
-    setStatus(QStringLiteral("已解压并在访达中显示新版本：退出 LiteMark 后把 LiteMark.app 拖入“应用程序”替换旧版本"));
+    setStatus(I18n::translate(QStringLiteral("已解压并在访达中显示新版本：退出 LiteMark 后把 LiteMark.app 拖入“应用程序”替换旧版本")));
     return true;
 #else
     const bool ok = QDesktopServices::openUrl(QUrl::fromLocalFile(m_downloadedPath));
-    setStatus(QStringLiteral("已打开下载的更新包"));
+    setStatus(I18n::translate(QStringLiteral("已打开下载的更新包")));
     return ok;
 #endif
 }
@@ -2035,21 +2037,21 @@ bool UpdateChecker::launchInstallerNow()
         && sha256HexForFile(m_downloadedPath).compare(m_verifiedSha256, Qt::CaseInsensitive) != 0) {
         QFile::remove(m_downloadedPath);
         resetDownloadState(true);
-        setStatus(QStringLiteral("安装包在确认期间被修改，已删除，请重新下载"));
+        setStatus(I18n::translate(QStringLiteral("安装包在确认期间被修改，已删除，请重新下载")));
         return false;
     }
     const QString path = m_downloadedPath;
 #ifdef Q_OS_WIN
     if (!QProcess::startDetached(path, QStringList())) {
-        setStatus(QStringLiteral("无法启动安装程序，请手动运行 %1").arg(QDir::toNativeSeparators(path)));
+        setStatus(I18n::translate(QStringLiteral("无法启动安装程序，请手动运行 %1")).arg(QDir::toNativeSeparators(path)));
         return false;
     }
-    setStatus(QStringLiteral("已启动安装程序，LiteMark 即将退出…"));
+    setStatus(I18n::translate(QStringLiteral("已启动安装程序，LiteMark 即将退出…")));
     return true;
 #elif defined(Q_OS_ANDROID)
     const QJniObject ctx = QNativeInterface::QAndroidApplication::context();
     if (!ctx.isValid()) {
-        setStatus(QStringLiteral("无法启动安装器：缺少 Android 上下文"));
+        setStatus(I18n::translate(QStringLiteral("无法启动安装器：缺少 Android 上下文")));
         return false;
     }
     const QJniObject jpath = QJniObject::fromString(path);
@@ -2058,16 +2060,16 @@ bool UpdateChecker::launchInstallerNow()
             "(Landroid/content/Context;Ljava/lang/String;)I",
             ctx.object<jobject>(), jpath.object<jstring>());
     if (result == 2)
-        setStatus(QStringLiteral("已打开“安装未知应用”授权页；请允许后返回，再点一次「安装更新」"));
+        setStatus(I18n::translate(QStringLiteral("已打开“安装未知应用”授权页；请允许后返回，再点一次「安装更新」")));
     else if (result == 1)
-        setStatus(QStringLiteral("已打开系统安装界面"));
+        setStatus(I18n::translate(QStringLiteral("已打开系统安装界面")));
     else
-        setStatus(QStringLiteral("无法启动安装器，请在系统设置中允许 LiteMark 安装未知应用"));
+        setStatus(I18n::translate(QStringLiteral("无法启动安装器，请在系统设置中允许 LiteMark 安装未知应用")));
     return result != 0;
 #else
     const bool ok = QDesktopServices::openUrl(QUrl::fromLocalFile(path));
     if (!ok)
-        setStatus(QStringLiteral("无法启动安装程序，请手动运行 %1").arg(path));
+        setStatus(I18n::translate(QStringLiteral("无法启动安装程序，请手动运行 %1")).arg(path));
     return ok;
 #endif
 }

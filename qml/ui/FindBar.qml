@@ -104,10 +104,10 @@ Rectangle {
         if (findField.text.length === 0)
             return "";
         if (matchCount === 0)
-            return "无结果";
+            return Tr.t("无结果");
         if (currentIndex >= 0 && currentIndex < matchCount)
             return (currentIndex + 1) + "/" + matchCount;
-        return matchCount + " 处";
+        return Tr.f("%1 处", matchCount);
     }
 
     function selectAt(idx, len) {
@@ -295,7 +295,7 @@ Rectangle {
                 objectName: "findField"
                 Layout.fillWidth: true
                 Layout.minimumWidth: 90
-                placeholder: "查找"
+                placeholder: Tr.t("查找")
                 icon: "search"
                 onAccepted: bar.step(true)
                 Keys.onEscapePressed: bar.closeBar()
@@ -309,7 +309,7 @@ Rectangle {
             }
             Chip {
                 id: wordChip
-                text: "全词"
+                text: Tr.t("全词")
                 on: false
                 onClicked: { on = !on; bar.locateFirst(); }
             }
@@ -343,21 +343,21 @@ Rectangle {
                 objectName: "replaceField"
                 Layout.fillWidth: true
                 Layout.minimumWidth: 90
-                placeholder: "替换为"
+                placeholder: Tr.t("替换为")
                 icon: "pen"
                 onAccepted: bar.replaceOne()
             }
 
             Btn {
                 objectName: "replaceBtn"
-                text: "替换"
+                text: Tr.t("替换")
                 size: "sm"
                 variant: "sec"
                 onClicked: bar.replaceOne()
             }
             Btn {
                 objectName: "replaceAllBtn"
-                text: "全部"
+                text: Tr.t("全部")
                 size: "sm"
                 variant: "tint"
                 onClicked: bar.replaceAll()

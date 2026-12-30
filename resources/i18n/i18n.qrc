@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<RCC>
+    <qresource prefix="/i18n">
+        <file alias="zh_TW.json">zh_TW.json</file>
+        <file alias="en.json">en.json</file>
+    </qresource>
+</RCC>

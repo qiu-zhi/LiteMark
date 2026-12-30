@@ -30,5 +30,4 @@
     <ControlScript>controller.qs</ControlScript>
 
     <RunProgram>@TargetDir@/LiteMark.exe</RunProgram>
-    <RunProgramDescription>运行 LiteMark</RunProgramDescription>
 </Installer>

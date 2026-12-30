@@ -1,6 +1,7 @@
 #include "DocumentModel.h"
 
 #include "FileUtils.h"
+#include "app/I18n.h"
 #include "RecentFilesModel.h"
 
 #include <QFileInfo>
@@ -112,7 +113,7 @@ Document *DocumentModel::openPath(const QString &path)
     }
 
     if (!fi.exists() || fi.isDir()) {
-        emit openFailed(absolute, QStringLiteral("文件不存在"));
+        emit openFailed(absolute, I18n::translate(QStringLiteral("文件不存在")));
         return nullptr;
     }
 

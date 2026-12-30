@@ -1,6 +1,7 @@
 #include "FileUtils.h"
 
 #include "app/AppSettings.h"
+#include "app/I18n.h"
 #include "gbk_table.h"
 
 #include <QDir>
@@ -180,14 +181,14 @@ bool copyFileToUrl(const QString &srcPath, const QString &dstUrl, QString *error
                 // 反而会把用户原文件截短，绝不能当成有效备份。
                 if (ok && oldSize >= 0 && copiedBytes != oldSize) {
                     ok = false;
-                    backupFailReason = QStringLiteral("备份字节数不完整");
+                    backupFailReason = I18n::translate(QStringLiteral("备份字节数不完整"));
                 }
                 if (ok && backup.flush() && backup.size() == copiedBytes) {
                     backup.seek(0);
                     hasBackup = true;
                 } else if (ok) {
                     ok = false;
-                    backupFailReason = QStringLiteral("临时备份写入不完整");
+                    backupFailReason = I18n::translate(QStringLiteral("临时备份写入不完整"));
                 }
             } else {
                 backupFailReason = backup.errorString();
@@ -199,8 +200,8 @@ bool copyFileToUrl(const QString &srcPath, const QString &dstUrl, QString *error
     // 宁可不覆盖也不能把用户原文件直接 truncate 掉。
     if (targetReadable && oldSize > 0 && !hasBackup) {
         if (error)
-            *error = QStringLiteral("目标文件已有内容且备份未完成（%1），已取消覆盖以防丢失原数据")
-                             .arg(backupFailReason.isEmpty() ? QStringLiteral("备份失败")
+            *error = I18n::translate(QStringLiteral("目标文件已有内容且备份未完成（%1），已取消覆盖以防丢失原数据"))
+                             .arg(backupFailReason.isEmpty() ? I18n::translate(QStringLiteral("备份失败"))
                                                             : backupFailReason);
         return false;
     }
@@ -268,11 +269,11 @@ bool copyFileToUrl(const QString &srcPath, const QString &dstUrl, QString *error
             restore.close();
             if (ok && rerr == QFileDevice::NoError
                     && (oldSize < 0 || restoredBytes == oldSize))
-                rollbackNote = QStringLiteral("（原文件已恢复）");
+                rollbackNote = I18n::translate(QStringLiteral("（原文件已恢复）"));
             else
-                rollbackNote = QStringLiteral("（原文件恢复不完整，请检查目标文件）");
+                rollbackNote = I18n::translate(QStringLiteral("（原文件恢复不完整，请检查目标文件）"));
         } else {
-            rollbackNote = QStringLiteral("（原文件恢复失败）");
+            rollbackNote = I18n::translate(QStringLiteral("（原文件恢复失败）"));
         }
     }
     if (error)
@@ -296,7 +297,7 @@ QString uniqueFilePath(const QString &dir, const QString &name)
     // 只留最后一段，别让 URI 里的斜杠跑到文件名里。
     base = QFileInfo(base).fileName();
     if (base.isEmpty())
-        base = QStringLiteral("未命名.md");
+        base = I18n::translate(QStringLiteral("未命名.md"));
     QString path = dir + QLatin1Char('/') + base;
     const int dot = base.lastIndexOf(QLatin1Char('.'));
     const QString stem = dot > 0 ? base.left(dot) : base;
@@ -531,7 +532,7 @@ DecodedText decodeFile(const QString &path)
 
     // 文本文件不应包含 NUL；直接拒绝，避免把任意二进制当成 Latin-1 “成功”打开。
     if (raw.contains('\0')) {
-        out.error = QStringLiteral("不是文本文件");
+        out.error = I18n::translate(QStringLiteral("不是文本文件"));
         return out;
     }
 

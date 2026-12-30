@@ -91,12 +91,12 @@ Item {
     AppDialog {
         id: largePasteDialog
         objectName: "largePasteDialog"
-        title: "粘贴大段内容"
+        title: Tr.t("粘贴大段内容")
         message: ""
         preferredWidth: 420
         buttons: [
-            { text: "取消", variant: "ghost" },
-            { text: "仍然粘贴", variant: "pri" }
+            { text: Tr.t("取消"), variant: "ghost" },
+            { text: Tr.t("仍然粘贴"), variant: "pri" }
         ]
         onActionTriggered: (index) => {
             largePasteDialog.close();
@@ -115,9 +115,9 @@ Item {
         target: dual.state
         function onLargePastePending(chars) {
             const mb = Math.round(chars * 2 / 1048576);
-            largePasteDialog.message =
-                "剪贴板里有 " + charsetSizeText(chars) + "（约 " + mb + " MB）的文本。"
-                + "粘贴后正文要再涨约 " + mb + " MB 内存，而且这一次不能重做。确定粘贴吗？";
+            largePasteDialog.message = Tr.f(
+                "剪贴板里有 %1（约 %2 MB）的文本。粘贴后正文要再涨约 %2 MB 内存，而且这一次不能重做。确定粘贴吗？",
+                charsetSizeText(chars), mb);
             largePasteDialog.open();
         }
         function onCopyBlocked(chars) {
@@ -125,18 +125,17 @@ Item {
             const lim = pane.state.kMaxCopyChars * 2 / 1048576;
             const mbText = mb >= 10 ? Math.round(mb) : mb.toFixed(1);
             const limText = lim >= 10 ? Math.round(lim) : lim.toFixed(1);
-            pane.message("选区约 " + mbText + " MB，超过复制上限 " + limText
-                         + " MB，未复制到剪贴板");
+            pane.message(Tr.f("选区约 %1 MB，超过复制上限 %2 MB，未复制到剪贴板", mbText, limText));
         }
     }
 
     // 字符数 → 人话（万 / 亿）
     function charsetSizeText(chars) {
         if (chars >= 100000000)
-            return (chars / 100000000).toFixed(1) + " 亿字符";
+            return Tr.f("%1 亿字符", (chars / 100000000).toFixed(1));
         if (chars >= 10000)
-            return Math.round(chars / 10000) + " 万字符";
-        return chars + " 字符";
+            return Tr.f("%1 万字符", Math.round(chars / 10000));
+        return Tr.f("%1 字符", chars);
     }
 
     DualLineView {
@@ -147,7 +146,7 @@ Item {
         showRight: pane.viewMode !== 0
         contextMenu: ctxMenu
         onJumpToLineRequested: (line) => pane.jumpToLineRequested(line)
-        onPreviewCopied: pane.message("已复制到剪贴板")
+        onPreviewCopied: pane.message(Tr.t("已复制到剪贴板"))
     }
 
     // 安卓悬浮按钮：与右下角虚拟翻页键同一套外观（48px 圆键、surfaceSolid 底、
@@ -403,8 +402,8 @@ Item {
         if (collapsed && dual.state.isHidden(dual.state.cursorLine))
             dual.state.moveTo(lineModel.blockFirstLine(dual.state.cursorLine), 0);
         message(collapsed
-                ? (n > 0 ? "已折叠 " + n + " 个区块" : "没有可折叠的区块")
-                : (n > 0 ? "已展开 " + n + " 个区块" : "没有已折叠的区块"));
+                ? (n > 0 ? Tr.f("已折叠 %1 个区块", n) : Tr.t("没有可折叠的区块"))
+                : (n > 0 ? Tr.f("已展开 %1 个区块", n) : Tr.t("没有已折叠的区块")));
         dual.focusEditor();
     }
 
@@ -412,16 +411,16 @@ Item {
         if (!doc)
             return false;
         if (doc.untitled) {
-            message("请先保存文档，再粘贴图片");
+            message(Tr.t("请先保存文档，再粘贴图片"));
             return false;
         }
         const rel = ClipboardImage.saveClipboardImage(doc.filePath);
         if (rel.length === 0) {
-            message("剪贴板里没有可用图片");
+            message(Tr.t("剪贴板里没有可用图片"));
             return false;
         }
-        insertText("![图片](" + rel + ")");
-        message("图片已保存到 " + rel);
+        insertText(Tr.f("![图片](%1)", rel));
+        message(Tr.f("图片已保存到 %1", rel));
         return true;
     }
 
@@ -429,7 +428,7 @@ Item {
         if (!doc)
             return;
         if (doc.untitled) {
-            message("请先保存文档，再插入图片");
+            message(Tr.t("请先保存文档，再插入图片"));
             return;
         }
         imageDialog.open();
@@ -441,10 +440,10 @@ Item {
             return "";
         const rel = ClipboardImage.importImage(fileUrl, doc.filePath);
         if (rel.length === 0) {
-            message("图片导入失败");
+            message(Tr.t("图片导入失败"));
             return "";
         }
-        insertText("![图片](" + rel + ")");
+        insertText(Tr.f("![图片](%1)", rel));
         return rel;
     }
 
@@ -592,9 +591,9 @@ Item {
     AppFileDialog {
         id: imageDialog
         objectName: "imageDialog"
-        title: "插入图片"
+        title: Tr.t("插入图片")
         fileMode: AppFileDialog.OpenFile
-        nameFilters: ["图片 (*.png *.jpg *.jpeg *.gif *.webp *.bmp *.svg)", "所有文件 (*)"]
+        nameFilters: [Tr.t("图片 (*.png *.jpg *.jpeg *.gif *.webp *.bmp *.svg)"), Tr.t("所有文件 (*)")]
         onAccepted: pane.insertImageFile(selectedFile)
     }
 }

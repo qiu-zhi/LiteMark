@@ -25,7 +25,7 @@ Rectangle {
 
         Text {
             Layout.fillWidth: true
-            text: bar.doc ? (bar.doc.untitled ? "未命名（未保存）" : bar.doc.displayPath()) : "就绪"
+            text: bar.doc ? (bar.doc.untitled ? Tr.t("未命名（未保存）") : bar.doc.displayPath()) : Tr.t("就绪")
             font.family: Tokens.uiFont
             font.pixelSize: 11
             color: Tokens.ink4
@@ -42,7 +42,7 @@ Rectangle {
 
         Text {
             visible: bar.editor !== null && bar.doc !== null
-            text: bar.editor ? ("行 " + bar.editor.cursorLine + "，列 " + bar.editor.cursorColumn) : ""
+            text: bar.editor ? Tr.f("行 %1，列 %2", bar.editor.cursorLine, bar.editor.cursorColumn) : ""
             font.family: Tokens.uiFont
             font.pixelSize: 11
             color: Tokens.ink4
@@ -50,7 +50,7 @@ Rectangle {
 
         Text {
             visible: bar.doc !== null
-            text: bar.doc ? (bar.doc.wordCount + " 词") : ""
+            text: bar.doc ? Tr.f("%1 词", bar.doc.wordCount) : ""
             font.family: Tokens.uiFont
             font.pixelSize: 11
             color: Tokens.ink4
@@ -58,7 +58,7 @@ Rectangle {
 
         Text {
             visible: bar.doc !== null
-            text: bar.doc ? (bar.doc.charCount + " 字符") : ""
+            text: bar.doc ? Tr.f("%1 字符", bar.doc.charCount) : ""
             font.family: Tokens.uiFont
             font.pixelSize: 11
             color: Tokens.ink4
@@ -76,7 +76,7 @@ Rectangle {
                 color: Tokens.warn
             }
             Text {
-                text: "未保存"
+                text: Tr.t("未保存")
                 font.family: Tokens.uiFont
                 font.pixelSize: 11
                 color: Tokens.ink4

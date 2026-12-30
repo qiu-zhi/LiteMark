@@ -2,6 +2,7 @@
 
 #include "MarkdownLines.h"
 #include "MarkdownRenderer.h"
+#include "app/I18n.h"
 
 #include <QColor>
 #include <QRegularExpression>
@@ -361,9 +362,11 @@ QString TocExport::injectIntoHtml(const QString &html, const RenderTheme &theme,
         }
         if (totalEntries > shownEntries) {
             repl += QStringLiteral(
-                            "<p style=\"margin-top:6px; margin-bottom:4px; color:#%1;\">"
-                            "……目录过长，仅列出前 %2 条（共 %3 条）</p>")
-                            .arg(textHex).arg(shownEntries).arg(totalEntries);
+                            "<p style=\"margin-top:6px; margin-bottom:4px; color:#%1;\">%2</p>")
+                            .arg(textHex,
+                                 I18n::translate(QStringLiteral(
+                                         "……目录过长，仅列出前 %1 条（共 %2 条）"))
+                                         .arg(shownEntries).arg(totalEntries));
         }
         result += repl;
         l = m.capturedEnd();

@@ -4,6 +4,7 @@
 #include "FileTaskRunner.h"
 #include "FileUtils.h"
 #include "app/AppSettings.h"
+#include "app/I18n.h"
 #include "md/MarkdownRenderer.h"
 #include "md/MermaidExport.h"
 #include "md/TocExport.h"
@@ -101,6 +102,12 @@ Document::Document(QObject *parent)
     m_wordCountTimer.setSingleShot(true);
     m_wordCountTimer.setInterval(300);
     connect(&m_wordCountTimer, &QTimer::timeout, this, &Document::stepWordCount);
+
+    // 语言切换后未命名文档的标题 / 路径要重新求值。
+    connect(I18n::instance(), &I18n::languageChanged, this, [this] {
+        if (m_filePath.isEmpty())
+            emit filePathChanged();
+    });
 
     // 外部改动去抖：编辑器保存 / 其他程序一次写多下会连发好几个通知。
     // 400ms 合并一次，再去比对 mtime/size 判断是不是真被外部改了。
@@ -208,8 +215,8 @@ bool Document::reload()
         if (!decoded.ok) {
             // 读失败也要把"待确认"放掉：否则之后外部再改永远不会再弹提示。
             setExtPending(false);
-            emit saveFailed(QStringLiteral("重新加载失败：%1")
-                                    .arg(decoded.error.isEmpty() ? QStringLiteral("读取失败")
+            emit saveFailed(I18n::translate(QStringLiteral("重新加载失败：%1"))
+                                    .arg(decoded.error.isEmpty() ? I18n::translate(QStringLiteral("读取失败"))
                                                                  : decoded.error));
             return false;
         }
@@ -228,8 +235,8 @@ bool Document::reload()
         // 同上：读失败放掉待确认（文件恢复可读后外部再改还能再提示），
         // 但不能清 modified —— 用户未保存的修改还在内存里。
         setExtPending(false);
-        emit saveFailed(QStringLiteral("重新加载失败：%1")
-                                .arg(error.isEmpty() ? QStringLiteral("无法读取文件") : error));
+        emit saveFailed(I18n::translate(QStringLiteral("重新加载失败：%1"))
+                                .arg(error.isEmpty() ? I18n::translate(QStringLiteral("无法读取文件")) : error));
         return false;
     }
     // load() 已经刷新 mtime / 内容 / modified=false；清掉待确认标记，
@@ -251,7 +258,7 @@ QString Document::folderPath() const
 QString Document::title() const
 {
     if (m_filePath.isEmpty())
-        return QStringLiteral("未命名");
+        return I18n::translate(QStringLiteral("未命名"));
     return QFileInfo(m_filePath).fileName();
 }
 
@@ -330,7 +337,7 @@ bool Document::load(const QString &path, QString *error)
     const DecodedText decoded = decodeFile(srcPath);
     if (!decoded.ok) {
         if (error)
-            *error = decoded.error.isEmpty() ? QStringLiteral("无法读取文件") : decoded.error;
+            *error = decoded.error.isEmpty() ? I18n::translate(QStringLiteral("无法读取文件")) : decoded.error;
         return false;
     }
 
@@ -343,7 +350,7 @@ bool Document::load(const QString &path, QString *error)
         QString writeErr;
         if (!writeTo(absolute, &writeErr)) {
             if (error)
-                *error = writeErr.isEmpty() ? QStringLiteral("无法写入本地副本") : writeErr;
+                *error = writeErr.isEmpty() ? I18n::translate(QStringLiteral("无法写入本地副本")) : writeErr;
             return false;
         }
         setSavedTargetForLocalPath(absolute, path);
@@ -364,7 +371,7 @@ bool Document::writeTo(const QString &path, QString *error)
     QFileInfo fi(path);
     if (!fi.absoluteDir().exists()) {
         if (error)
-            *error = QStringLiteral("目录不存在：%1").arg(fi.absolutePath());
+            *error = I18n::translate(QStringLiteral("目录不存在：%1")).arg(fi.absolutePath());
         return false;
     }
     QString err;
@@ -381,7 +388,7 @@ bool Document::writeTo(const QString &path, QString *error)
 bool Document::save()
 {
     if (m_filePath.isEmpty()) {
-        emit saveFailed(QStringLiteral("尚未指定文件名"));
+        emit saveFailed(I18n::translate(QStringLiteral("尚未指定文件名")));
         return false;
     }
     QString error;
@@ -396,7 +403,7 @@ bool Document::save()
     if (!m_saveTargetUri.isEmpty()) {
         QString targetErr;
         if (!copyFileToUrl(m_filePath, m_saveTargetUri, &targetErr)) {
-            emit saveFailed(QStringLiteral("已保存到应用内副本（%1），但写回原文件失败：%2")
+            emit saveFailed(I18n::translate(QStringLiteral("已保存到应用内副本（%1），但写回原文件失败：%2"))
                                     .arg(m_filePath, targetErr));
             return false;
         }
@@ -411,7 +418,7 @@ bool Document::saveAs(const QUrl &url)
     const bool content = isContentUrl(url);
     QString path = content ? contentWorkingPath(url) : url.toLocalFile();
     if (path.isEmpty()) {
-        emit saveFailed(QStringLiteral("无效的文件路径"));
+        emit saveFailed(I18n::translate(QStringLiteral("无效的文件路径")));
         return false;
     }
     if (!content && QFileInfo(path).suffix().isEmpty())
@@ -426,7 +433,7 @@ bool Document::saveAs(const QUrl &url)
     if (content && !copyFileToUrl(path, url.toString(), &error)) {
         if (samePath(path, m_filePath))
             noteOwnWrite();
-        emit saveFailed(QStringLiteral("已保存到应用内副本（%1），但写入所选位置失败：%2")
+        emit saveFailed(I18n::translate(QStringLiteral("已保存到应用内副本（%1），但写入所选位置失败：%2"))
                                 .arg(path, error));
         return false;
     }
@@ -450,7 +457,7 @@ void Document::saveAsAsync(const QUrl &url)
     QString path = content ? contentWorkingPath(url) : url.toLocalFile();
     if (path.isEmpty()) {
         m_pendingSaveAsTargetUrl.clear();
-        emit saveFailed(QStringLiteral("无效的文件路径"));
+        emit saveFailed(I18n::translate(QStringLiteral("无效的文件路径")));
         return;
     }
     if (!content && QFileInfo(path).suffix().isEmpty())
@@ -632,7 +639,7 @@ bool Document::exportHtml(const QUrl &url)
 
 QString Document::displayPath() const
 {
-    return m_filePath.isEmpty() ? QStringLiteral("未命名") : m_filePath;
+    return m_filePath.isEmpty() ? I18n::translate(QStringLiteral("未命名")) : m_filePath;
 }
 
 void Document::invalidateWordCount()

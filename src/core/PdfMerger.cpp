@@ -1,5 +1,7 @@
 #include "PdfMerger.h"
 
+#include "app/I18n.h"
+
 #include <QByteArray>
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -485,7 +487,7 @@ bool parseXref(Source &s, QString *error)
     if (!readIntAt(s.map, s.size, skipWsAt(s.map, s.size, sx + 9), &xrefOff, &next)) return false;
     if (xrefOff <= 0 || xrefOff >= s.size) return false;
     if (xrefOff + 4 > s.size || std::memcmp(s.map + xrefOff, "xref", 4) != 0) {
-        if (error) *error = QStringLiteral("不支持 xref 流式 PDF");
+        if (error) *error = I18n::translate(QStringLiteral("不支持 xref 流式 PDF"));
         return false;
     }
 
@@ -560,19 +562,19 @@ bool openSource(const QString &path, Source *s, QString *error)
 {
     s->file.setFileName(path);
     if (!s->file.open(QIODevice::ReadOnly)) {
-        if (error) *error = QStringLiteral("无法读取 %1：%2").arg(path, s->file.errorString());
+        if (error) *error = I18n::translate(QStringLiteral("无法读取 %1：%2")).arg(path, s->file.errorString());
         return false;
     }
     s->size = s->file.size();
     if (s->size <= 0) {
-        if (error) *error = QStringLiteral("%1 是空文件").arg(path);
+        if (error) *error = I18n::translate(QStringLiteral("%1 是空文件")).arg(path);
         return false;
     }
     s->map = s->file.map(0, s->size);
     if (!s->map) {
         s->blob = s->file.readAll();
         if (s->blob.size() != s->size) {
-            if (error) *error = QStringLiteral("读取 %1 失败").arg(path);
+            if (error) *error = I18n::translate(QStringLiteral("读取 %1 失败")).arg(path);
             return false;
         }
         s->map = reinterpret_cast<const uchar *>(s->blob.constData());
@@ -587,7 +589,7 @@ bool openSource(const QString &path, Source *s, QString *error)
         scanObjects(*s);
     }
     if (s->offsets.isEmpty() || s->catalogNum <= 0) {
-        if (error) *error = QStringLiteral("%1 的 PDF 结构无法解析").arg(path);
+        if (error) *error = I18n::translate(QStringLiteral("%1 的 PDF 结构无法解析")).arg(path);
         return false;
     }
 
@@ -605,17 +607,17 @@ bool openSource(const QString &path, Source *s, QString *error)
     bool ok = false;
     const QByteArray catalog = objectDict(*s, s->catalogNum, &ok);
     if (!ok) {
-        if (error) *error = QStringLiteral("%1 的 /Catalog 读不出来").arg(path);
+        if (error) *error = I18n::translate(QStringLiteral("%1 的 /Catalog 读不出来")).arg(path);
         return false;
     }
     s->pagesNum = refValue(catalog, "/Pages");
     if (s->pagesNum <= 0) {
-        if (error) *error = QStringLiteral("%1 的 /Catalog 里没有 /Pages").arg(path);
+        if (error) *error = I18n::translate(QStringLiteral("%1 的 /Catalog 里没有 /Pages")).arg(path);
         return false;
     }
     const QByteArray pages = objectDict(*s, s->pagesNum, &ok);
     if (!ok) {
-        if (error) *error = QStringLiteral("%1 的 /Pages 读不出来").arg(path);
+        if (error) *error = I18n::translate(QStringLiteral("%1 的 /Pages 读不出来")).arg(path);
         return false;
     }
     // 页树节点上除 Kids/Count 之外的键（Qt 会写 /ProcSet 这类可继承属性）原样保留，
@@ -624,12 +626,12 @@ bool openSource(const QString &path, Source *s, QString *error)
     s->pagesDict = pages;
     s->pageNums = refArray(pages, "/Kids");
     if (s->pageNums.isEmpty()) {
-        if (error) *error = QStringLiteral("%1 没有页面").arg(path);
+        if (error) *error = I18n::translate(QStringLiteral("%1 没有页面")).arg(path);
         return false;
     }
     for (int num : std::as_const(s->pageNums)) {
         if (!s->offsets.contains(num)) {
-            if (error) *error = QStringLiteral("%1 的页对象 %2 不在 xref 里").arg(path).arg(num);
+            if (error) *error = I18n::translate(QStringLiteral("%1 的页对象 %2 不在 xref 里")).arg(path).arg(num);
             return false;
         }
     }
@@ -645,7 +647,7 @@ bool mergePdfs(const QStringList &inputs, const QString &outputPath,
         if (error) *error = message;
         return false;
     };
-    if (inputs.isEmpty()) return fail(QStringLiteral("没有可合并的 PDF"));
+    if (inputs.isEmpty()) return fail(I18n::translate(QStringLiteral("没有可合并的 PDF")));
 
     std::vector<std::unique_ptr<Source>> sources;
     sources.reserve(size_t(inputs.size()));
@@ -679,12 +681,12 @@ bool mergePdfs(const QStringList &inputs, const QString &outputPath,
         for (int pageNum : std::as_const(s.pageNums)) allPages.append(s.remap.value(pageNum, 0));
     }
     for (int num : std::as_const(allPages)) {
-        if (num <= 0) return fail(QStringLiteral("页对象重编号失败"));
+        if (num <= 0) return fail(I18n::translate(QStringLiteral("页对象重编号失败")));
     }
 
     QSaveFile out(outputPath);
     if (!out.open(QIODevice::WriteOnly))
-        return fail(QStringLiteral("无法写入 %1：%2").arg(outputPath, out.errorString()));
+        return fail(I18n::translate(QStringLiteral("无法写入 %1：%2")).arg(outputPath, out.errorString()));
 
     QVector<qint64> xref(nextNum, -1);
     qint64 pos = 0;
@@ -711,7 +713,7 @@ bool mergePdfs(const QStringList &inputs, const QString &outputPath,
             QVector<QByteArray> keys = sources[i]->pagesKeys;
             std::sort(keys.begin(), keys.end());
             if (keys != firstKeys)
-                return fail(QStringLiteral("第 %1 段的 /Pages 属性与第 1 段不一致，无法合并").arg(i + 1));
+                return fail(I18n::translate(QStringLiteral("第 %1 段的 /Pages 属性与第 1 段不一致，无法合并")).arg(i + 1));
         }
     }
 
@@ -730,10 +732,10 @@ bool mergePdfs(const QStringList &inputs, const QString &outputPath,
         int begin = 0, end = 0;
         bool isArray = false;
         if (!valueSpan(pages, "/Kids", &begin, &end, &isArray) || !isArray)
-            return fail(QStringLiteral("/Pages 里的 /Kids 读不出来"));
+            return fail(I18n::translate(QStringLiteral("/Pages 里的 /Kids 读不出来")));
         pages.replace(begin, end - begin, kids);
         if (!valueSpan(pages, "/Count", &begin, &end, &isArray))
-            return fail(QStringLiteral("/Pages 里的 /Count 读不出来"));
+            return fail(I18n::translate(QStringLiteral("/Pages 里的 /Count 读不出来")));
         pages.replace(begin, end - begin, QByteArray::number(allPages.size()));
         writeBytes(pages);
     }
@@ -763,7 +765,7 @@ bool mergePdfs(const QStringList &inputs, const QString &outputPath,
         for (int num : std::as_const(s.copyOrder)) {
             ObjSpan span;
             if (!readObjectSpan(s, num, &span))
-                return fail(QStringLiteral("对象 %1 读取失败").arg(num));
+                return fail(I18n::translate(QStringLiteral("对象 %1 读取失败")).arg(num));
             const QByteArray dict = sliceAt(s, span.dictBegin, span.dictEnd - span.dictBegin);
             beginObject(s.remap.value(num));
             writeBytes(rewriteRefs(dict, s.remap));
@@ -788,7 +790,7 @@ bool mergePdfs(const QStringList &inputs, const QString &outputPath,
     }
     if (cancelled) {
         out.cancelWriting();
-        if (error) *error = QStringLiteral("已取消");
+        if (error) *error = I18n::translate(QStringLiteral("已取消"));
         return false;
     }
 
@@ -815,7 +817,7 @@ bool mergePdfs(const QStringList &inputs, const QString &outputPath,
             + "startxref\n" + QByteArray::number(xrefPos) + "\n%%EOF\n";
     writeBytes(trailer);
 
-    if (!out.commit()) return fail(QStringLiteral("写入 %1 失败：%2").arg(outputPath, out.errorString()));
+    if (!out.commit()) return fail(I18n::translate(QStringLiteral("写入 %1 失败：%2")).arg(outputPath, out.errorString()));
     if (hooks.progress) hooks.progress(1.0);
     return true;
 }

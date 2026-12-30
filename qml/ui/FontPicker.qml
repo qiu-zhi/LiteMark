@@ -14,6 +14,7 @@ Popup {
     property var families: [""]
     property var filtered: [""]
     property string status: ""
+    property bool statusIsError: false
 
     function refresh() {
         families = [""].concat(AppSettings.fontFamilies());
@@ -29,7 +30,7 @@ Popup {
         const out = [];
         for (let i = 0; i < families.length; ++i) {
             const name = families[i];
-            const label = name === "" ? "系统默认" : name;
+            const label = name === "" ? Tr.t("系统默认") : name;
             if (label.toLowerCase().indexOf(q) >= 0)
                 out.push(name);
         }
@@ -39,6 +40,7 @@ Popup {
     function openFor(family) {
         current = family;
         status = "";
+        statusIsError = false;
         search.text = "";
         refresh();
         open();
@@ -47,10 +49,12 @@ Popup {
     function importFile(url) {
         const family = AppSettings.importFont(url);
         if (family === "") {
-            status = "导入失败：不是有效的字体文件";
+            status = Tr.t("导入失败：不是有效的字体文件");
+            statusIsError = true;
             return "";
         }
-        status = "已导入 " + family;
+        status = Tr.f("已导入 %1", family);
+        statusIsError = false;
         current = family;
         refresh();
         picked(family);
@@ -84,7 +88,7 @@ Popup {
                 anchors.left: parent.left
                 anchors.leftMargin: 18
                 anchors.verticalCenter: parent.verticalCenter
-                text: "正文字体"
+                text: Tr.t("正文字体")
                 font.family: Tokens.uiFont
                 font.pixelSize: 15
                 font.weight: Font.DemiBold
@@ -115,7 +119,7 @@ Popup {
             Layout.rightMargin: 14
             Layout.topMargin: 12
             Layout.preferredHeight: 36
-            placeholder: "搜索字体"
+            placeholder: Tr.t("搜索字体")
             icon: "search"
             onEdited: picker.applyFilter()
             Keys.onEscapePressed: picker.close()
@@ -139,7 +143,7 @@ Popup {
 
                 readonly property bool isDefault: modelData === ""
                 readonly property bool isCurrent: modelData === picker.current
-                readonly property string label: isDefault ? "系统默认" : modelData
+                readonly property string label: isDefault ? Tr.t("系统默认") : modelData
 
                 width: list.width
                 height: 40
@@ -201,7 +205,7 @@ Popup {
             spacing: 10
 
             Btn {
-                text: "导入字体…"
+                text: Tr.t("导入字体…")
                 size: "sm"
                 variant: "sec"
                 onClicked: fontDialog.open()
@@ -212,7 +216,7 @@ Popup {
                 text: picker.status
                 font.family: Tokens.uiFont
                 font.pixelSize: 11
-                color: picker.status.indexOf("失败") >= 0 ? Tokens.danger : Tokens.ink3
+                color: picker.statusIsError ? Tokens.danger : Tokens.ink3
                 elide: Text.ElideRight
                 horizontalAlignment: Text.AlignRight
             }
@@ -221,9 +225,9 @@ Popup {
 
     AppFileDialog {
         id: fontDialog
-        title: "导入字体文件"
+        title: Tr.t("导入字体文件")
         fileMode: AppFileDialog.OpenFile
-        nameFilters: ["字体文件 (*.ttf *.otf *.ttc)", "所有文件 (*)"]
+        nameFilters: [Tr.t("字体文件 (*.ttf *.otf *.ttc)"), Tr.t("所有文件 (*)")]
         onAccepted: picker.importFile(selectedFile)
     }
 }

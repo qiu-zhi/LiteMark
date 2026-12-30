@@ -10,7 +10,7 @@ Rectangle {
     // 由外部绑定：组件就绪后设为 true，遮罩淡出。
     property bool ready: false
     // 主窗口会按情况改写：打开大文件时换成"正在排版大文件"，说明慢在哪一步。
-    property string message: "正在准备界面…"
+    property string message: Tr.t("正在准备界面…")
 
     anchors.fill: parent
     z: 100000

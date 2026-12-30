@@ -8,12 +8,12 @@ Popup {
     id: dlg
 
     readonly property var infoRows: [
-        { k: "版本", v: AppInfo.version },
-        { k: "构建日期", v: AppInfo.buildDate },
-        { k: "编译器", v: AppInfo.compiler },
+        { k: Tr.t("版本"), v: AppInfo.version },
+        { k: Tr.t("构建日期"), v: AppInfo.buildDate },
+        { k: Tr.t("编译器"), v: AppInfo.compiler },
         { k: "Qt", v: AppInfo.qtVersion },
-        { k: "架构", v: AppInfo.architecture + " · " + AppInfo.buildType },
-        { k: "系统", v: AppInfo.system }
+        { k: Tr.t("架构"), v: AppInfo.architecture + " · " + AppInfo.buildType },
+        { k: Tr.t("系统"), v: AppInfo.system }
     ]
 
     width: Math.min(440, parent ? parent.width - (Tokens.mobile ? 28 : 80) : 440)
@@ -123,7 +123,7 @@ Popup {
 
             Text {
                 Layout.preferredWidth: 82
-                text: "项目地址"
+                text: Tr.t("项目地址")
                 font.family: Tokens.uiFont
                 font.pixelSize: 12
                 color: Tokens.ink3
@@ -159,7 +159,7 @@ Popup {
             Item { Layout.fillWidth: true }
 
             Btn {
-                text: "关闭"
+                text: Tr.t("关闭")
                 variant: "pri"
                 onClicked: dlg.close()
             }

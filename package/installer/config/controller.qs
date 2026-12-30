@@ -196,7 +196,7 @@ function styleDetailsButton(page)
 
 Controller.prototype.PerformInstallationPageCallback = function()
 {
-    setPageHeading(QInstaller.PerformInstallation, "正在安装：LiteMark");
+    setPageHeading(QInstaller.PerformInstallation, qsTranslate("controller", "正在安装：LiteMark"));
     try {
         styleDetailsButton(gui.pageById(QInstaller.PerformInstallation));
     } catch (e) {
@@ -206,5 +206,5 @@ Controller.prototype.PerformInstallationPageCallback = function()
 
 Controller.prototype.FinishedPageCallback = function()
 {
-    setPageHeading(QInstaller.InstallationFinished, "安装完成：LiteMark");
+    setPageHeading(QInstaller.InstallationFinished, qsTranslate("controller", "安装完成：LiteMark"));
 };

@@ -63,7 +63,7 @@ Item {
                 AppSettings.bgImageSource = "";
             // 失效资源回退到默认外观，并给一条轻量提示，不弹模态框。
             AppSettings.bgKind = "";
-            AppController.errorOccurred("背景图片无法加载，已回退到默认外观");
+            AppController.errorOccurred(Tr.t("背景图片无法加载，已回退到默认外观"));
         }
     }
 

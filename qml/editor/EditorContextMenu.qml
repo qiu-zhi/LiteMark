@@ -127,24 +127,24 @@ Item {
         // ---- 剪贴板 ----
         const clip = [];
         if (has) {
-            clip.push({ text: "剪切", action: () => st.cut() });
-            clip.push({ text: "复制", action: () => st.copy() });
+            clip.push({ text: Tr.t("剪切"), action: () => st.cut() });
+            clip.push({ text: Tr.t("复制"), action: () => st.copy() });
         }
-        clip.push({ text: "粘贴", action: () => st.paste() });
+        clip.push({ text: Tr.t("粘贴"), action: () => st.paste() });
         groups.push(clip);
 
         // ---- 行内样式：只有单行选区才对得上"加粗的是哪几个字" ----
         if (single && !inCode) {
             groups.push([
-                { text: ctx.bold ? "取消加粗" : "加粗", icon: "bold",
+                { text: ctx.bold ? Tr.t("取消加粗") : Tr.t("加粗"), icon: "bold",
                   action: () => st.toggleStyle("bold") },
-                { text: ctx.italic ? "取消斜体" : "斜体", icon: "italic",
+                { text: ctx.italic ? Tr.t("取消斜体") : Tr.t("斜体"), icon: "italic",
                   action: () => st.toggleStyle("italic") },
-                { text: ctx.del ? "取消删除线" : "删除线", icon: "strike",
+                { text: ctx.del ? Tr.t("取消删除线") : Tr.t("删除线"), icon: "strike",
                   action: () => st.toggleStyle("strike") },
-                { text: ctx.inlineCode ? "取消行内代码" : "行内代码", icon: "code",
+                { text: ctx.inlineCode ? Tr.t("取消行内代码") : Tr.t("行内代码"), icon: "code",
                   action: () => st.toggleStyle("code") },
-                { text: ctx.underline ? "取消下划线" : "下划线", icon: "underline",
+                { text: ctx.underline ? Tr.t("取消下划线") : Tr.t("下划线"), icon: "underline",
                   action: () => st.toggleStyle("underline") }
             ]);
         }
@@ -154,25 +154,25 @@ Item {
             if (isImage) {
                 const url = doc ? doc.resolveUrl(ctx.imageSrc) : "";
                 groups.push([
-                    { text: "复制图片", icon: "image",
+                    { text: Tr.t("复制图片"), icon: "image",
                       action: () => AppController.copyImage(url) },
-                    { text: "复制图片地址", icon: "link",
+                    { text: Tr.t("复制图片地址"), icon: "link",
                       action: () => doc.setClipboard(url.toString()) },
-                    { text: "打开图片", icon: "eye",
+                    { text: Tr.t("打开图片"), icon: "eye",
                       action: () => AppController.openLink(url) },
-                    { text: "在文件夹中显示", icon: "folder",
+                    { text: Tr.t("在文件夹中显示"), icon: "folder",
                       action: () => AppController.revealUrl(url) }
                 ]);
             } else if (isLink) {
                 groups.push([
-                    { text: "打开链接", icon: "link",
+                    { text: Tr.t("打开链接"), icon: "link",
                       action: () => AppController.openLink(root.linkUrl(ctx.linkTarget)) },
-                    { text: "复制链接地址", icon: "copy",
+                    { text: Tr.t("复制链接地址"), icon: "copy",
                       action: () => doc.setClipboard(ctx.linkTarget) },
                     // 选中地址那一段，直接打字就能改
-                    { text: "编辑链接地址", icon: "pen",
+                    { text: Tr.t("编辑链接地址"), icon: "pen",
                       action: () => st.selectAbsolute(ctx.linkUrlStart, ctx.linkUrlEnd) },
-                    { text: "移除链接", icon: "x", danger: true,
+                    { text: Tr.t("移除链接"), icon: "x", danger: true,
                       action: () => root.removeLink(ctx) }
                 ]);
             }
@@ -180,16 +180,16 @@ Item {
 
         // ---- 插入链接 / 图片 / 表格：只在没有选中时给（有选区时插进去会替掉选中的字）----
         if (!has) {
-            const ins = [{ text: "插入链接", icon: "link", action: () => st.insertLink() }];
+            const ins = [{ text: Tr.t("插入链接"), icon: "link", action: () => st.insertLink() }];
             if (root.pane)
-                ins.push({ text: "插入图片", icon: "image",
+                ins.push({ text: Tr.t("插入图片"), icon: "image",
                            action: () => root.pane.chooseImage() });
             // 表格插在光标处（空白行上最顺手），插完选中第一格，直接打字覆盖
-            ins.push({ text: "插入表格", icon: "table", action: () => st.insertTable() });
+            ins.push({ text: Tr.t("插入表格"), icon: "table", action: () => st.insertTable() });
             // 目录占位只允许一份：已有目录时置灰并提示，避免重复插入。
             const tocExists = doc && typeof doc.hasTocLine === "function" && doc.hasTocLine();
             ins.push({
-                text: tocExists ? "插入目录（已存在）" : "插入目录",
+                text: tocExists ? Tr.t("插入目录（已存在）") : Tr.t("插入目录"),
                 icon: "list",
                 enabled: !tocExists,
                 action: () => st.insertToc()
@@ -199,7 +199,7 @@ Item {
         // 代码块：没有选中时插一对空围栏，跨行选中时把选区包起来；
         // 单行选区不给（半句话变成代码块没什么意义）。
         if ((!has || multi) && !inCode) {
-            groups.push([{ text: "插入代码块", icon: "code",
+            groups.push([{ text: Tr.t("插入代码块"), icon: "code",
                            action: () => st.insertCodeBlock() }]);
         }
 
@@ -208,36 +208,36 @@ Item {
             if (multi) {
                 // 跨行选区：这几行一起变成列表 / 引用；不给标题（跨行标题没意义）
                 groups.push([
-                    { text: "无序列表", icon: "list-ul",
+                    { text: Tr.t("无序列表"), icon: "list-ul",
                       action: () => st.formatLines("ul") },
-                    { text: "有序列表", icon: "list-ol",
+                    { text: Tr.t("有序列表"), icon: "list-ol",
                       action: () => st.formatLines("ol") },
-                    { text: "任务列表", icon: "check",
+                    { text: Tr.t("任务列表"), icon: "check",
                       action: () => st.formatLines("task") },
-                    { text: "引用", icon: "quote",
+                    { text: Tr.t("引用"), icon: "quote",
                       action: () => st.formatLines("quote") }
                 ]);
             } else {
                 // 没有选区 / 只有一行选中：标题 1~5（当前是标题再加"转为正文段落"）
                 const head = [];
                 for (let lv = 1; lv <= 5; ++lv) {
-                    head.push({ text: "标题 " + lv, icon: "type",
+                    head.push({ text: Tr.f("标题 %1", lv), icon: "type",
                                 action: () => st.formatLines("h" + lv) });
                 }
                 if (level > 0)
-                    head.push({ text: "转为正文段落", icon: "type",
+                    head.push({ text: Tr.t("转为正文段落"), icon: "type",
                                 action: () => st.formatLines("p") });
                 groups.push(head);
                 // 单行选区不给列表操作（那是"整行"的活）
                 if (!single) {
                     groups.push([
-                        { text: "无序列表", icon: "list-ul",
+                        { text: Tr.t("无序列表"), icon: "list-ul",
                           action: () => st.formatLines("ul") },
-                        { text: "有序列表", icon: "list-ol",
+                        { text: Tr.t("有序列表"), icon: "list-ol",
                           action: () => st.formatLines("ol") },
-                        { text: "任务列表", icon: "check",
+                        { text: Tr.t("任务列表"), icon: "check",
                           action: () => st.formatLines("task") },
-                        { text: "引用", icon: "quote",
+                        { text: Tr.t("引用"), icon: "quote",
                           action: () => st.formatLines("quote") }
                     ]);
                 }
@@ -246,8 +246,8 @@ Item {
 
         // ---- 历史 ----
         groups.push([
-            { text: "撤销", icon: "undo", action: () => st.undo() },
-            { text: "重做", icon: "redo", action: () => st.redo() }
+            { text: Tr.t("撤销"), icon: "undo", action: () => st.undo() },
+            { text: Tr.t("重做"), icon: "redo", action: () => st.redo() }
         ]);
 
         // 组与组之间插分隔线（空组不占位）

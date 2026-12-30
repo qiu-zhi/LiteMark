@@ -86,7 +86,7 @@ Item {
                 }
                 Text {
                     visible: row.isDir && row.loadState === "loading"
-                    text: "加载中…"
+                    text: Tr.t("加载中…")
                     anchors.verticalCenter: parent.verticalCenter
                     font.family: Tokens.uiFont
                     font.pixelSize: 11
@@ -94,7 +94,7 @@ Item {
                 }
                 Text {
                     visible: row.isDir && row.loadState === "loaded" && !row.hasChildren
-                    text: "空"
+                    text: Tr.t("空")
                     anchors.verticalCenter: parent.verticalCenter
                     font.family: Tokens.uiFont
                     font.pixelSize: 11
@@ -151,7 +151,7 @@ Item {
         }
         Text {
             width: parent.width
-            text: "尚未打开文件夹"
+            text: Tr.t("尚未打开文件夹")
             horizontalAlignment: Text.AlignHCenter
             font.family: Tokens.uiFont
             font.pixelSize: 13
@@ -159,7 +159,7 @@ Item {
         }
         Text {
             width: parent.width
-            text: "菜单栏「文件夹」或把目录拖进窗口"
+            text: Tr.t("菜单栏「文件夹」或把目录拖进窗口")
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
             font.family: Tokens.uiFont
@@ -192,11 +192,11 @@ Item {
         parent: Overlay.overlay
         width: 220
         items: [
-            { text: "打开", icon: "note", enabled: !root.ctxIsDir,
+            { text: Tr.t("打开"), icon: "note", enabled: !root.ctxIsDir,
               action: () => AppController.openFileFromTree(root.ctxPath) },
-            { text: "重新加载", icon: "refresh", enabled: root.ctxIsDir,
+            { text: Tr.t("重新加载"), icon: "refresh", enabled: root.ctxIsDir,
               action: () => MarkdownTreeModel.reloadDirectory(root.ctxPath) },
-            { text: "在文件夹中显示", icon: "folder",
+            { text: Tr.t("在文件夹中显示"), icon: "folder",
               action: () => AppController.revealPath(root.ctxPath) }
         ]
     }

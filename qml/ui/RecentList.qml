@@ -13,7 +13,7 @@ Item {
 
         SectionLabel {
             Layout.fillWidth: true
-            text: "最近工作区"
+            text: Tr.t("最近工作区")
             titleColor: Tokens.accent
             visible: WorkspaceStore.recentWorkspaces.length > 0
         }
@@ -57,7 +57,7 @@ Item {
                     }
                     Text {
                         visible: !modelData.available
-                        text: "不可用"
+                        text: Tr.t("不可用")
                         font.family: Tokens.uiFont
                         font.pixelSize: 10
                         color: Tokens.danger
@@ -94,7 +94,7 @@ Item {
 
         SectionLabel {
             Layout.fillWidth: true
-            text: "最近文件"
+            text: Tr.t("最近文件")
             titleColor: Tokens.accent
             visible: RecentFilesModel.count > 0
         }
@@ -144,7 +144,7 @@ Item {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: row.exists ? row.folder : "文件已不存在"
+                        text: row.exists ? row.folder : Tr.t("文件已不存在")
                         font.family: Tokens.uiFont
                         font.pixelSize: 11
                         color: row.exists ? Tokens.ink4 : Tokens.danger
@@ -194,7 +194,7 @@ Item {
             }
             Text {
                 width: parent.width
-                text: "还没有打开过文件"
+                text: Tr.t("还没有打开过文件")
                 horizontalAlignment: Text.AlignHCenter
                 font.family: Tokens.uiFont
                 font.pixelSize: 13

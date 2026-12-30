@@ -79,7 +79,7 @@ Popup {
             if (UpdateChecker.downloadInterrupted)
                 return;
             const m = UpdateChecker.statusMessage;
-            if (m.indexOf("下载失败") !== 0 && m.indexOf("无法") !== 0)
+            if (m.indexOf(Tr.t("下载失败")) !== 0 && m.indexOf(Tr.t("无法")) !== 0)
                 return;
             // 主源失败不弹「下载失败」对话框；只有备用下载源失败才提示
             if (!UpdateChecker.isMirrorSource && m.indexOf("GitCode") < 0)
@@ -113,13 +113,13 @@ Popup {
             Layout.rightMargin: 24
             text: {
                 if (dlg.mac && dlg.viewMode === "confirm" && dlg.macExtracted)
-                    return "更新包已解压";
+                    return Tr.t("更新包已解压");
                 if (dlg.viewMode === "confirm" && dlg.readyToInstall)
-                    return dlg.mac ? ("更新到 " + UpdateChecker.latestVersion)
-                                   : ("重启以更新到 " + UpdateChecker.latestVersion);
+                    return dlg.mac ? Tr.f("更新到 %1", UpdateChecker.latestVersion)
+                                   : Tr.f("重启以更新到 %1", UpdateChecker.latestVersion);
                 if (UpdateChecker.downloading)
-                    return "正在后台下载更新";
-                return "发现新版本 " + UpdateChecker.latestVersion;
+                    return Tr.t("正在后台下载更新");
+                return Tr.f("发现新版本 %1", UpdateChecker.latestVersion);
             }
             font.family: Tokens.uiFont
             font.pixelSize: 16
@@ -137,14 +137,14 @@ Popup {
                 if (dlg.viewMode === "confirm" && dlg.readyToInstall) {
                     if (dlg.mac) {
                         if (dlg.macExtracted)
-                            return "已在访达中选中新版本。退出 LiteMark 后，把 LiteMark.app 拖入「应用程序」，选择「替换」即可。";
-                        return "更新包已下载并通过 SHA-256 校验。点击「解压并显示」，然后退出 LiteMark，把新的 LiteMark.app 拖入「应用程序」替换旧版本。";
+                            return Tr.t("已在访达中选中新版本。退出 LiteMark 后，把 LiteMark.app 拖入「应用程序」，选择「替换」即可。");
+                        return Tr.t("更新包已下载并通过 SHA-256 校验。点击「解压并显示」，然后退出 LiteMark，把新的 LiteMark.app 拖入「应用程序」替换旧版本。");
                     }
-                    return "更新包已下载并通过 SHA-256 校验，现在可以安装。确认后 LiteMark 会先退出当前窗口并启动安装程序。";
+                    return Tr.t("更新包已下载并通过 SHA-256 校验，现在可以安装。确认后 LiteMark 会先退出当前窗口并启动安装程序。");
                 }
                 if (UpdateChecker.downloading)
-                    return "下载在后台继续，你可以关闭此窗口并正常使用 LiteMark。";
-                return "当前版本 " + AppInfo.version + "  →  " + UpdateChecker.latestVersion;
+                    return Tr.t("下载在后台继续，你可以关闭此窗口并正常使用 LiteMark。");
+                return Tr.f("当前版本 %1  →  %2", AppInfo.version, UpdateChecker.latestVersion);
             }
             font.family: Tokens.uiFont
             font.pixelSize: 12
@@ -211,7 +211,7 @@ Popup {
             Layout.leftMargin: 24
             Layout.rightMargin: 24
             visible: dlg.errorText !== "" && !UpdateChecker.downloading
-            text: dlg.errorText + "\n你可以稍后重试，或点「稍后」关闭（下次启动会重新检测）。"
+            text: Tr.f("%1\n你可以稍后重试，或点「稍后」关闭（下次启动会重新检测）。", dlg.errorText)
             font.family: Tokens.uiFont
             font.pixelSize: 13
             color: Tokens.danger
@@ -230,7 +230,7 @@ Popup {
 
             Text {
                 Layout.fillWidth: true
-                text: "当前官方源连接较慢或暂时中断（已下载 "
+                text: Tr.t("当前官方源连接较慢或暂时中断（已下载 ")
                       + Math.round(UpdateChecker.progress * 100) + "%）"
                 font.family: Tokens.uiFont
                 font.pixelSize: 13
@@ -240,7 +240,7 @@ Popup {
             }
             Text {
                 Layout.fillWidth: true
-                text: "可切换到备用下载源下载，或重试官方源。"
+                text: Tr.t("可切换到备用下载源下载，或重试官方源。")
                 font.family: Tokens.uiFont
                 font.pixelSize: 12
                 color: Tokens.ink3
@@ -274,9 +274,8 @@ Popup {
 
             Text {
                 Layout.fillWidth: true
-                text: (UpdateChecker.downloading ? "正在下载 " : "下载已暂停 ")
-                      + UpdateChecker.assetName + "（"
-                      + Math.round(UpdateChecker.progress * 100) + "%）"
+                text: Tr.f(UpdateChecker.downloading ? "正在下载 %1（%2%）" : "下载已暂停 %1（%2%）",
+                           UpdateChecker.assetName, Math.round(UpdateChecker.progress * 100))
                 font.family: Tokens.uiFont
                 font.pixelSize: 12
                 color: Tokens.ink3
@@ -287,13 +286,13 @@ Popup {
                 Layout.fillWidth: true
                 visible: UpdateChecker.downloading
                 text: {
-                    const spd = "速度：" + (UpdateChecker.downloadSpeedBps > 0
+                    const spd = Tr.f("速度：%1", UpdateChecker.downloadSpeedBps > 0
                         ? dlg.fmtBytes(UpdateChecker.downloadSpeedBps) + "/s" : "—");
                     const rec = UpdateChecker.downloadTotalBytes > 0
                         ? (dlg.fmtBytes(UpdateChecker.downloadReceivedBytes) + " / "
                            + dlg.fmtBytes(UpdateChecker.downloadTotalBytes))
                         : dlg.fmtBytes(UpdateChecker.downloadReceivedBytes);
-                    return spd + "　已下载 " + rec;
+                    return Tr.f("%1　已下载 %2", spd, rec);
                 }
                 font.family: Tokens.uiFont
                 font.pixelSize: 12
@@ -303,7 +302,7 @@ Popup {
 
             Text {
                 Layout.fillWidth: true
-                text: "当前下载源：" + UpdateChecker.activeSourceName
+                text: Tr.f("当前下载源：%1", UpdateChecker.activeSourceName)
                 font.family: Tokens.uiFont
                 font.pixelSize: 11
                 color: Tokens.ink3
@@ -325,7 +324,7 @@ Popup {
             Btn {
                 objectName: "updateLaterBtn"
                 visible: !UpdateChecker.downloading && !dlg.interrupted
-                text: "稍后"
+                text: Tr.t("稍后")
                 variant: "sec"
                 onClicked: {
                     dlg.closedByUser = true;
@@ -337,7 +336,7 @@ Popup {
             Btn {
                 objectName: "updateCancelBtn"
                 visible: UpdateChecker.downloading
-                text: "取消下载"
+                text: Tr.t("取消下载")
                 variant: "sec"
                 onClicked: {
                     dlg.closedByUser = true;
@@ -351,7 +350,7 @@ Popup {
             Btn {
                 objectName: "updateBackgroundBtn"
                 visible: UpdateChecker.downloading
-                text: "后台下载"
+                text: Tr.t("后台下载")
                 variant: "pri"
                 onClicked: {
                     dlg.closedByUser = true;
@@ -363,7 +362,7 @@ Popup {
             Btn {
                 objectName: "updateInterruptCloseBtn"
                 visible: dlg.interrupted && !UpdateChecker.downloading
-                text: "稍后"
+                text: Tr.t("稍后")
                 variant: "sec"
                 onClicked: {
                     dlg.closedByUser = true;
@@ -375,7 +374,7 @@ Popup {
             Btn {
                 objectName: "updateRetryPrimaryBtn"
                 visible: dlg.interrupted && !UpdateChecker.downloading && !UpdateChecker.isMirrorSource
-                text: "重试官方源"
+                text: Tr.t("重试官方源")
                 variant: "sec"
                 onClicked: {
                     dlg.closedByUser = false;
@@ -388,7 +387,7 @@ Popup {
                 objectName: "updateSwitchMirrorBtn"
                 visible: (dlg.interrupted || UpdateChecker.downloading) && !UpdateChecker.isMirrorSource
                          && dlg.viewMode !== "confirm"
-                text: "切换备用源"
+                text: Tr.t("切换备用源")
                 variant: "pri"
                 onClicked: {
                     // 留在当前进度弹窗里，接着显示备用源的速度、已下载大小与进度
@@ -403,7 +402,7 @@ Popup {
                 objectName: "updateRetryBtn"
                 visible: !UpdateChecker.downloading && dlg.viewMode !== "confirm"
                          && dlg.errorText !== "" && UpdateChecker.canDownload
-                text: "重试下载"
+                text: Tr.t("重试下载")
                 variant: "pri"
                 onClicked: {
                     dlg.errorText = "";
@@ -423,7 +422,7 @@ Popup {
                 objectName: "updateDownloadBtn"
                 visible: !UpdateChecker.downloading && dlg.viewMode !== "confirm"
                          && dlg.errorText === "" && UpdateChecker.canDownload
-                text: "立即更新"
+                text: Tr.t("立即更新")
                 variant: "pri"
                 onClicked: {
                     dlg.closedByUser = true;
@@ -442,7 +441,7 @@ Popup {
             Btn {
                 objectName: "updateConfirmBtn"
                 visible: !UpdateChecker.downloading && dlg.readyToInstall
-                text: dlg.mac ? (dlg.macExtracted ? "完成" : "解压并显示") : "重启并更新"
+                text: dlg.mac ? (dlg.macExtracted ? Tr.t("完成") : Tr.t("解压并显示")) : Tr.t("重启并更新")
                 variant: "pri"
                 onClicked: {
                     if (dlg.mac && dlg.macExtracted) {

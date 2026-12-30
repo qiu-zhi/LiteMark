@@ -3,6 +3,7 @@
 #include "CodeHighlighter.h"
 #include "HtmlCompat.h"
 #include "app/AppSettings.h"
+#include "app/I18n.h"
 
 #include <QBuffer>
 #include <QDir>
@@ -99,7 +100,7 @@ QString expandHtmlImages(const QString &markdown)
                     src = m.captured(3);
                 src.replace(QLatin1String("&amp;"), QLatin1String("&"));
                 if (!src.isEmpty())
-                    out += QStringLiteral(" ![图片](<%1>) ").arg(src);
+                    out += I18n::translate(QStringLiteral(" ![图片](<%1>) ")).arg(src);
                 last = m.capturedEnd();
             }
             out += line.mid(last);
@@ -447,15 +448,15 @@ int enterBlock(MD_BLOCKTYPE type, void *detail, void *userdata)
             kind = attrString(static_cast<MD_BLOCK_ADMONITION_DETAIL *>(detail)->type);
         QString label = kind;
         if (kind == QLatin1String("note"))
-            label = QStringLiteral("注意");
+            label = I18n::translate(QStringLiteral("注意"));
         else if (kind == QLatin1String("tip"))
-            label = QStringLiteral("提示");
+            label = I18n::translate(QStringLiteral("提示"));
         else if (kind == QLatin1String("important"))
-            label = QStringLiteral("重要");
+            label = I18n::translate(QStringLiteral("重要"));
         else if (kind == QLatin1String("warning"))
-            label = QStringLiteral("警告");
+            label = I18n::translate(QStringLiteral("警告"));
         else if (kind == QLatin1String("caution"))
-            label = QStringLiteral("小心");
+            label = I18n::translate(QStringLiteral("小心"));
         st->out += QStringLiteral("<blockquote style=\"margin-top:6px; margin-bottom:12px; "
                                   "margin-left:6px; border-left:3px solid %1; padding-left:10px;\">"
                                   "<p style=\"margin-top:0; margin-bottom:6px; font-weight:600; "
@@ -670,7 +671,7 @@ int leaveSpan(MD_SPANTYPE type, void *detail, void *userdata)
             if (st->imgSrc.isEmpty()) {
                 st->out += QStringLiteral("<span style=\"color:%1;\">%2</span>")
                                    .arg(cssColor(t.muted),
-                                        alt.isEmpty() ? QStringLiteral("[图片]") : alt);
+                                        alt.isEmpty() ? I18n::translate(QStringLiteral("[图片]")) : alt);
             } else {
                 QString src = st->imgSrc;
                 if (st->embedImages)

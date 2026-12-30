@@ -133,7 +133,7 @@ Popup {
             Item { Layout.fillWidth: true }
 
             Btn {
-                text: dlg.canceling ? "正在取消…" : "取消"
+                text: dlg.canceling ? Tr.t("正在取消…") : Tr.t("取消")
                 variant: "sec"
                 enabled: !dlg.canceling
                 onClicked: dlg.cancelClicked()
