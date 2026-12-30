@@ -2754,17 +2754,23 @@ int runSelfTest()
             && !altHtml.contains(QLatin1String("<i></i>"));
 
     // Windows 盘符绝对路径不能被 QUrl 当成 scheme，否则图片在预览/导出里都找不到。
+    // 非 Windows 用 POSIX 绝对路径验证同样的“绝对路径原样保留”行为。
     LiteMark::Document absDoc;
-    absDoc.setText(QStringLiteral("![abs](C:/litemark-abs-test/a.png)\n"));
+#ifdef Q_OS_WIN
+    const QString absMarkdown = QStringLiteral("![abs](C:/litemark-abs-test/a.png)\n");
+    const QString absExpected = QStringLiteral("file:///C:/litemark-abs-test/a.png");
+#else
+    const QString absMarkdown = QStringLiteral("![abs](/litemark-abs-test/a.png)\n");
+    const QString absExpected = QStringLiteral("file:///litemark-abs-test/a.png");
+#endif
+    absDoc.setText(absMarkdown);
     const QString absHtmlPath = QDir::tempPath() + QStringLiteral("/litemark-selftest-abs.html");
     const bool absExported = absDoc.exportHtml(QUrl::fromLocalFile(absHtmlPath));
     QFile absFile(absHtmlPath);
     QString absHtml;
     if (absFile.open(QIODevice::ReadOnly))
         absHtml = QString::fromUtf8(absFile.readAll());
-    // 期望结果是 file:///C:/...（盘符保持大写，且没有被 baseUrl 二次解析）。
-    const bool absOk = absExported
-            && absHtml.contains(QLatin1String("file:///C:/litemark-abs-test/a.png"));
+    const bool absOk = absExported && absHtml.contains(absExpected);
 
     // CSDN / 掘金导出的图片带 " =700x" 尺寸后缀，URL 里的裸空格会让 md4c
     // 认不出图片，整张图退化成源码文本。这里验证后缀被剥掉、图片仍在。
