@@ -95,12 +95,7 @@ foreach ($f in $allFiles) {
     $info = Invoke-GcApi "GET" "$api/repos/$Repo/releases/$Tag/upload_url?access_token=$token&file_name=$([uri]::EscapeDataString($f.Name))"
     $putHeaders = @{}
     foreach ($k in $info.headers.PSObject.Properties.Name) { $putHeaders[$k] = [string]$info.headers.$k }
-    $fs = [System.IO.File]::OpenRead($f.FullName)
-    try {
-        Invoke-WebRequest -Method Put -Uri $info.url -Headers $putHeaders -InFile $f.FullName -TimeoutSec 900 | Out-Null
-    } finally {
-        $fs.Close()
-    }
+    Invoke-WebRequest -Method Put -Uri $info.url -Headers $putHeaders -InFile $f.FullName -TimeoutSec 900 | Out-Null
     Write-Host "    完成"
 }
 Write-Host "上传完成：https://gitcode.com/$Repo/releases/$Tag" -ForegroundColor Green
