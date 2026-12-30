@@ -68,6 +68,7 @@ powershell -ExecutionPolicy Bypass -File package\build-installer.ps1 -Profile qt
 - 缺少安装器素材时先运行：`python package\tools\make-assets.py`（生成 `package\assets\`），`python package\tools\make-file-icon.py`（生成 `.md` 文件图标）。
 - 两个档位共用安装目录 `LiteMark` 与同一份用户数据；覆盖安装时由包内 `runtime-manifest.txt` 自动清理上一档位残留的运行库和 QML 插件，保留 `settings.ini`、`workspaces/`、`fonts/`、`backgrounds/`。
 - 打包脚本自动完成文件关联注册所需的图标/清单处理、PE 子系统改为 GUI（消除安装器启动黑框）以及安装收尾清理，无需手工修改产物。
+- 安装器页面支持简体中文 / 繁體中文 / English：简体中文为源文案；打包时用 Qt 的 `lrelease` 把 `installer\translations\` 下的 `.ts` 编译成 `.qm` 放进组件 meta，QtIFW 按系统首选界面语言自动加载，识别不到时回退简体中文。繁体同时生成 `zh-Hant.qm`（Qt 6 的 `zh-Hant-*`）和 `zh-TW/zh-HK/zh-MO.qm`（Qt 5 的地区标签）别名。
 
 ## Android APK
 
@@ -103,8 +104,9 @@ package/
 ├─ assets/                     安装器与文件图标素材（make-assets.py / make-file-icon.py 生成）
 ├─ installer/
 │  ├─ config/                  QtIFW 配置：config.xml、controller.qs、style.qss
-│  └─ packages/app.litemark.LiteMark/meta/
-│                              package.xml、installscript.qs、targetpage.ui、readypage.ui
+│  ├─ packages/app.litemark.LiteMark/meta/
+│  │                           package.xml、installscript.qs、targetpage.ui、readypage.ui
+│  └─ translations/           安装器翻译源文件 en.ts、zh_TW.ts（打包时生成 .qm）
 ├─ tools/
 │  ├─ stage-runtime.ps1        windeployqt + 运行时裁剪 + CRT / OpenSSL 补齐
 │  ├─ make-assets.py           生成安装器图标与安卓图标

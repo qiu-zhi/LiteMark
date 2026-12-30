@@ -1,6 +1,6 @@
 # 发布订阅任务清单
 
-> 依据：`docs/next/design-publish-subscribe.md`（2026-12-29 修订）　｜　审核与路线图：`docs/next/tech-review.md`
+> 依据：`docs/next/0.2/design-publish-subscribe.md`（2026-12-29 修订）　｜　审核与路线图：`docs/next/0.2/tech-review.md`
 > 状态：待开工　｜　平台：Windows 11 / 10（Qt 6）与 Windows 7（Qt 5.15 同源，P0 起）、Android 手机（P0–P1）、Android 墨水屏（P1）、麒麟 / Ubuntu（P2）
 > 已排除：公网中继、成员回传、成员之间互相通信、后台常驻（**Win7 已支持，不再排除**）
 
@@ -168,7 +168,7 @@
 
 | # | 任务 | 位置 |
 | --- | --- | --- |
-| T49 | **开发说明**（`AGENTS.md` 已在 `345a90d` 删除，不复活那份 58KB 旧文件）：在 `docs/next/` 维护 `src/net/` 架构说明、组模型、自检入口、`sync/*` 设置项、覆盖链路分流与 Qt5 注册坑、扫描与鉴权边界 | `docs/next/` |
+| T49 | **开发说明**（`AGENTS.md` 已在 `345a90d` 删除，不复活那份 58KB 旧文件）：在 `docs/next/0.2/` 维护 `src/net/` 架构说明、组模型、自检入口、`sync/*` 设置项、覆盖链路分流与 Qt5 注册坑、扫描与鉴权边界 | `docs/next/0.2/` |
 | T50 | **更新说明与日志**：按当前仓库惯例补条目（`docs/changelog.md` 已删除，不再使用） | `docs/release-notes.md`、`docs/worklog/worklog-YYYY-MM-DD.md` |
 | T51 | **README / 平台说明**：支持 Win7（Qt 5.15 线）、Win11/10（Qt 6）、Android；端对端不做中继、成员熄屏即离线（省电取舍）、AP 隔离为网络层硬限制 | `README.md` |
 

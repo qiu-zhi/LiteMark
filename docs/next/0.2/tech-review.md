@@ -1,6 +1,6 @@
 # 发布订阅 · 技术方案审核报告与落地路线图
 
-> 审核日期：2026-12-29　｜　审核对象：`docs/next/design-publish-subscribe.md`、`docs/next/tasks-publish-subscribe.md`
+> 审核日期：2026-12-29　｜　审核对象：`docs/next/0.2/design-publish-subscribe.md`、`docs/next/0.2/tasks-publish-subscribe.md`
 > 核对基准：当前工作区分支 `test/update-upgrade-0.0.9` 的真实源码（含 Win7 Qt 5.15 构建线、Android 工程、`Document` 写盘链路、安装器脚本、自检与 QML 加载机制）
 > 关联文档：`design-publish-subscribe.md`（设计方案）、`tasks-publish-subscribe.md`（任务清单 T01–T51 + 新增 P0 任务 T52）
 > 说明：本次审核发现的**确定错误已在两份方案文档中同步改正**；本文件保留问题原因、取舍依据与整体路线图，方便以后回溯。
@@ -28,7 +28,7 @@
 | 核查点 | 源码事实 | 对方案的意义 |
 | --- | --- | --- |
 | 网络模块链接 | `CMakeLists.txt` 中 Qt5 分支 `Qt5::Network`、Qt6 分支 `Qt6::Network` 均已链接 | TCP/TLS socket 类本身零新增库 |
-| Qt5.15 SSL 类清单（P0 TLS 关键核查） | 本机 `D:\Qt\5.15.2\msvc2019_64\include\QtNetwork` 有 `qsslsocket.h`、`qsslcertificate.h`、`qsslconfiguration.h`，`qtnetwork-config.h` 定义 `QT_FEATURE_ssl=1`、`QT_FEATURE_opensslv11=1`，**但没有 `qsslserver.h`**（`QSslServer` 是 Qt 6 才引入的类）；Qt5.15 的 `plugins` 目录下也没有 `tls` 插件目录（OpenSSL 支持内建在 `Qt5Network.dll` 中动态加载） | 监听端**不能写 `QSslServer`**；改为 `SyncServer : public QTcpServer` 包装 `QSslSocket`，Qt5/Qt6 共用同一份实现，最干净 |
+| Qt5.15 SSL 类清单（P0 TLS 关键核查） | Qt 5.15.2 的 `<Qt5>/include/QtNetwork` 有 `qsslsocket.h`、`qsslcertificate.h`、`qsslconfiguration.h`，`qtnetwork-config.h` 定义 `QT_FEATURE_ssl=1`、`QT_FEATURE_opensslv11=1`，**但没有 `qsslserver.h`**（`QSslServer` 是 Qt 6 才引入的类）；Qt5.15 的 `plugins` 目录下也没有 `tls` 插件目录（OpenSSL 支持内建在 `Qt5Network.dll` 中动态加载） | 监听端**不能写 `QSslServer`**；改为 `SyncServer : public QTcpServer` 包装 `QSslSocket`，Qt5/Qt6 共用同一份实现，最干净 |
 | Qt6 TLS 插件与打包现状 | Qt 6.12 `plugins/tls` 下有 `qopensslbackend.dll`、`qschannelbackend.dll`、`qcertonlybackend.dll` 三个插件；`stage-runtime.ps1` 目前只给 Qt5 补 OpenSSL 1.1.1 DLL，**没有给 Qt6 补 OpenSSL 3 DLL** | 做服务端 TLS 要统一强制 OpenSSL 后端：Qt6 发布包 `plugins/tls` 只留 `qopensslbackend.dll`，并像 Qt5 一样显式补 `libssl-3-x64.dll` / `libcrypto-3-x64.dll` 并做强校验（新增 T52） |
 | Qt 生成证书能力缺口 | `QSslKey` / `QSslCertificate` 只能**加载** PEM，Qt 没有生成 X.509 自签证书的 API；`CMakeLists.txt` 在 Android 只把 `libcrypto_3.so` 写进 `QT_ANDROID_EXTRA_LIBS`（打包属性），并未做 `target_link_libraries` | 需一个隔离的 `TlsIdentity.cpp` 用 OpenSSL C API 生成证书导出 PEM；CMake 需配 OpenSSL **动态**链接（Win7 构建机需备 OpenSSL 1.1.1 SDK，运行 DLL 包内已有） |
 | Win7 构建与 QML 加载 | `LITEMARK_USE_QT5` 开关存在；Qt5 分支**不走 `qt_add_qml_module`**，而是用 `LITEMARK_SOURCES` 编 C++、用 `LITEMARK_QML_FILES` 生成 qrc/qmldir，并只给 `design` / `design/components` / `ui` / `editor` / `dev` 这几个固定目录注入相对 import | 任务书原来写的“加进 `qt_add_executable` / `qt_add_qml_module` 的 `QML_FILES`”在 Qt5 分支不适用；新 QML 必须放 `qml/ui/` 等已登记目录 |
@@ -164,7 +164,7 @@ flowchart TD
 
 ### ⑩ 自检规范与仓库现状脱节
 - **原稿问题**：自检命令全用 `LITEMARK_REV_TEST=1 --rev-selftest` 形式，T49/T50 还要改 `AGENTS.md` 和 `docs/changelog.md`（这两个文件在当前分支 `345a90d` 已被删除）。
-- **修正**：统一为纯命令行参数（`--rev-selftest`、`--sync-selftest`、`--group-selftest` 等），在 `main.cpp` 现有参数循环里注册；自检数据目录强制指向独立临时目录，防止在开发者本机跑自检把真实配置/组清掉；文档收尾改到 `docs/next/`、`README.md`、`docs/release-notes.md` 和 `docs/worklog/`。
+- **修正**：统一为纯命令行参数（`--rev-selftest`、`--sync-selftest`、`--group-selftest` 等），在 `main.cpp` 现有参数循环里注册；自检数据目录强制指向独立临时目录，防止在开发者本机跑自检把真实配置/组清掉；文档收尾改到 `docs/next/0.2/`、`README.md`、`docs/release-notes.md` 和 `docs/worklog/`。
 
 ---
 
@@ -303,9 +303,9 @@ sequenceDiagram
 
 ## 9. 本次审核改了哪些文件
 
-- `docs/next/design-publish-subscribe.md`：D1 与平台表改为支持 Win7；补齐 Qt5 构建/注册/编码红线；修正帧格式 `payloadLen` 与长度上限、`baseHash`/canonical hash、收件箱转正继承 `docId`、覆盖路径分流、UI 入口定案（Q4，桌面顶栏同步图标已拍板）、防火墙与 AP 隔离表述；写入 **TLS 1.2+ 加密 + TlsIdentity 自签证书 + SAS 指纹码配对 + 指纹固定**（§3.2、§4.3、§6.5、§7.1/§7.2、§12、§13）；新增 **D16 只同步当前激活单篇文档** 与防切 Tab 串稿锁定规则（§7.3）并清理自检环境变量写法。
-- `docs/next/tasks-publish-subscribe.md`：同步修正平台、构建自检规范、`LITEMARK_SOURCES` / `LITEMARK_QML_FILES` / `Qt5QmlRegistration.cpp` 要求；更新 T01–T21、T22–T30、T31–T35、T39–T51 的任务描述与验收标准；T43 从 P2 前移到 P1；补跨 Qt 大版本真机互通验收行。
-- `docs/next/tech-review.md`（本文件，新增）。
-- `docs/next/images/tech-roadmap.png`、`docs/next/images/ui-interaction-flow.png`（两张配图，新增）。
+- `docs/next/0.2/design-publish-subscribe.md`：D1 与平台表改为支持 Win7；补齐 Qt5 构建/注册/编码红线；修正帧格式 `payloadLen` 与长度上限、`baseHash`/canonical hash、收件箱转正继承 `docId`、覆盖路径分流、UI 入口定案（Q4，桌面顶栏同步图标已拍板）、防火墙与 AP 隔离表述；写入 **TLS 1.2+ 加密 + TlsIdentity 自签证书 + SAS 指纹码配对 + 指纹固定**（§3.2、§4.3、§6.5、§7.1/§7.2、§12、§13）；新增 **D16 只同步当前激活单篇文档** 与防切 Tab 串稿锁定规则（§7.3）并清理自检环境变量写法。
+- `docs/next/0.2/tasks-publish-subscribe.md`：同步修正平台、构建自检规范、`LITEMARK_SOURCES` / `LITEMARK_QML_FILES` / `Qt5QmlRegistration.cpp` 要求；更新 T01–T21、T22–T30、T31–T35、T39–T51 的任务描述与验收标准；T43 从 P2 前移到 P1；补跨 Qt 大版本真机互通验收行。
+- `docs/next/0.2/tech-review.md`（本文件，新增）。
+- `docs/next/0.2/images/tech-roadmap.png`、`docs/next/0.2/images/ui-interaction-flow.png`（两张配图，新增）。
 
-以上改动**只在 `docs/next/` 目录内**，未触碰当前工作区其它未提交的代码或文档，也未做任何 Git 提交。
+以上改动**只在 `docs/next/0.2/` 目录内**，未触碰当前工作区其它未提交的代码或文档，也未做任何 Git 提交。

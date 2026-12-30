@@ -19,7 +19,7 @@ LiteMark 以**动态链接**方式使用 Qt，并按 LGPL-3.0 的条款随源码
 - LGPL-3.0 全文：<https://www.gnu.org/licenses/lgpl-3.0.html>
 - GPL-3.0 全文：<https://www.gnu.org/licenses/gpl-3.0.html>
 
-Windows 安装包与 Android 安装包中的 Qt 动态库未经修改，用户可自行替换为自行编译的同版本 Qt 库并重新运行或打包本程序。如需重新链接，请按 [README](README.md) 中的“从源码构建”步骤，配合上述 Qt 源码自行构建。
+Windows 安装包与 Android 安装包中的 Qt 动态库未经修改，用户可自行替换为自行编译的同版本 Qt 库并重新运行或打包本程序。如需重新链接，请按 [README](README.zh-CN.md) 中的“从源码构建”步骤，配合上述 Qt 源码自行构建。
 
 ## md4c
 

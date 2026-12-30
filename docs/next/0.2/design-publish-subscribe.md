@@ -2,7 +2,7 @@
 
 > 状态：设计稿（2026-12-16 初稿；2026-12-29 按当前仓库核实修订：支持 Win7、修正协议/覆盖/阶段依赖与 UI 入口），未实现
 > 关联（仅保留在 `origin/main` 历史，本地 `345a90d` 已移除）：`docs/design-eink-companion.md`（墨水屏第二屏）、`docs/design-workspace-provider.md`（Android SAF）
-> 任务清单：`docs/next/tasks-publish-subscribe.md`　｜　审核与路线图：`docs/next/tech-review.md`
+> 任务清单：`docs/next/0.2/tasks-publish-subscribe.md`　｜　审核与路线图：`docs/next/0.2/tech-review.md`
 
 ## 0. 一句话
 
@@ -118,7 +118,7 @@
 **（A）TLS 传输层（默认强制，不提供关闭开关）**
 
 - 所有同步 TCP 连接强制走 TLS，最低协议版本 `QSsl::TlsV1_2OrLater`（Qt 5.15 与 Qt 6 共有枚举），**不支持降级明文**，不新增 `sync/tls` 开关。
-- **监听端跨 Qt5/Qt6 统一写法（源码已核实的关键兼容点）**：`QSslServer` 是 Qt 6 才有的类，本机 Qt 5.15.2（`D:\Qt\5.15.2\msvc2019_64`）头文件里**没有 `qsslserver.h`**（`QT_FEATURE_ssl=1`、`QT_FEATURE_opensslv11=1`，`QSslSocket`/`QSslCertificate` 齐全）。因此 **`SyncServer` 继承 `QTcpServer`**，重写 `incomingConnection(qintptr)`：
+- **监听端跨 Qt5/Qt6 统一写法（源码已核实的关键兼容点）**：`QSslServer` 是 Qt 6 才有的类，Qt 5.15.2（`<Qt5>`）头文件里**没有 `qsslserver.h`**（`QT_FEATURE_ssl=1`、`QT_FEATURE_opensslv11=1`，`QSslSocket`/`QSslCertificate` 齐全）。因此 **`SyncServer` 继承 `QTcpServer`**，重写 `incomingConnection(qintptr)`：
   1. 创建 `QSslSocket`（设为本对象子对象），调用 `setSocketDescriptor(handle)`；
   2. 设置本机证书/私钥、`setProtocol(QSsl::TlsV1_2OrLater)`、`setPeerVerifyMode(QSslSocket::VerifyNone)`（不查系统 CA、不绑 IP SAN，身份由应用层指纹比对）；
   3. 调 `startServerEncryption()`，连接纳入待处理队列并触发 `newConnection()`。这套写法在 Qt5 和 Qt6 上**完全一致**，不引入 Qt6 专属分支。

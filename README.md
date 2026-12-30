@@ -1,147 +1,150 @@
 # LiteMark
 
-跨平台的本地 Markdown 编辑器，**Qt 6.12、QML、C++** 实现（Windows 7 SP1 x64 使用 Qt 5.15），不基于 Electron，不内嵌浏览器内核，能打开大文件。支持 Windows、Android 与 macOS。
+English | [简体中文](README.zh-CN.md)
+
+A cross-platform local Markdown editor built with **Qt 6.12, QML, and C++** (Qt 5.15 on Windows 7 SP1 x64). It is not based on Electron, embeds no browser engine, and handles large files with ease. Available for Windows, Android, and macOS.
 
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Android%20%7C%20macOS-blue)
 ![qt](https://img.shields.io/badge/Qt-6.12%20%7C%205.15-41CD52)
 ![version](https://img.shields.io/badge/version-v0.1.0-orange)
 
-![LiteMark 主界面](docs/images/主界面.png)
+![LiteMark main window](docs/images/en/main-window.png)
 
-## 为什么做这个
+## Why LiteMark
 
-有很多 Markdown 编辑器建立在 Electron 或 WebView 之上，内存占用过高。我想做一个跨平台且相对省内存的本地编辑器：
+Many Markdown editors are built on Electron or WebView and use far too much memory. I wanted a cross-platform local editor that stays lean:
 
-- **原生渲染**：界面与正文全部由 Qt 6 自绘，没有内嵌浏览器。
-- **大文件友好**：只保留一份文本，排版通过虚拟化渲染，只刷新可见行，1 GB 的 Markdown 文件也能快速打开；支持导出 PDF / DOCX，并针对大文档导出做了性能优化。
-- **墨水屏友好**：内置墨水屏模式，关掉所有动画与透明效果，配合物理翻页键和虚拟翻页键阅读。
-- **跨平台**：支持 Windows 10/11（64 位）、Windows 7 SP1（64 位，Qt 5.15 独立打包）、Android（arm64-v8a）与 macOS 14.4 及以上（Apple Silicon / Intel 通用二进制，覆盖 2018 年及以后机型）；暂未适配鸿蒙。
+- **Native rendering**: the UI and the document are drawn entirely by Qt 6, with no embedded browser.
+- **Large-file friendly**: the text is stored only once, and layout is virtualized so only visible lines are refreshed. Even a 1 GB Markdown file opens quickly; PDF and DOCX export are supported, with performance work specifically for large documents.
+- **E-ink friendly**: a built-in E-ink mode turns off all animations and transparency, and works with physical and on-screen page-turn buttons for reading.
+- **Cross-platform**: Windows 10/11 (64-bit), Windows 7 SP1 (64-bit, packaged separately with Qt 5.15), Android (arm64-v8a), and macOS 14.4 or later (universal binary for Apple Silicon and Intel, covering models from 2018 onward). HarmonyOS is not supported yet.
 
-## 特性
+## Features
 
-- 支持编辑、分栏、预览与精简四种视图；自动识别 UTF-8 / UTF-8 BOM / UTF-16 / UTF-32 / GBK，保存为 UTF-8（保留原有 BOM 与换行风格）。
-- **Mermaid 图表**：预览区原生渲染 15 类 Mermaid 常用语法子集（QPainter 自研，无浏览器内核），支持嵌入 PDF / DOCX 导出，可在设置中关闭渲染。
-- **外观与工作区**：纯色 / 图片 / GIF / 粒子背景、遮罩、多套强调色与自定义字体；目录树懒加载、搜索与工作区快照。
-- **排版**：支持 GitHub 方言表格、任务列表、删除线、引用块，以及 CSDN `@[TOC]` 与图片尺寸语法。
+- Four view modes: Edit, Split, Preview, and Minimal. Automatically detects UTF-8 / UTF-8 BOM / UTF-16 / UTF-32 / GBK and saves as UTF-8 (preserving the original BOM and line-ending style).
+- **Mermaid diagrams**: the preview natively renders 15 common Mermaid diagram types (built in-house with QPainter, no browser engine); diagrams can be embedded in PDF / DOCX exports, and rendering can be turned off in Settings.
+- **Appearance and workspace**: solid-color / image / GIF / particle backgrounds, overlays, multiple accent colors, and custom fonts; lazy-loaded outline tree, search, and workspace snapshots.
+- **Typography**: GitHub-flavored tables, task lists, strikethrough, blockquotes, plus CSDN `@[TOC]` and image size syntax.
+- **Interface language**: Simplified Chinese, Traditional Chinese, and English, switchable in Settings.
 
-### 精简模式
+### Minimal mode
 
-开启设置中的精简模式开关后，点击预览即可进入精简阅读：
+After turning on the minimal mode switch in Settings, click the preview to enter minimal reading:
 
-![精简模式](docs/images/精简模式.gif)
+![Minimal mode](docs/images/en/minimal-mode.gif)
 
-### Mermaid 图表
+### Mermaid diagrams
 
-**解析、布局与绘制全部由 Qt（QPainter）实现，不依赖 Mermaid.js、浏览器内核或第三方渲染库。**
+**Parsing, layout, and drawing are all implemented in Qt (QPainter), with no dependency on Mermaid.js, a browser engine, or any third-party rendering library.**
 
-支持流程图、时序图、类图、状态图、ER 图、饼图、甘特图、思维导图、时间轴、用户旅程、Git 图、象限图、需求图、桑基图与柱线组合图。完整语法范围见 [Mermaid 支持说明](docs/mermaid-support.md)。以下是 LiteMark 深色预览效果：
+Supports flowcharts, sequence diagrams, class diagrams, state diagrams, ER diagrams, pie charts, gantt charts, mind maps, timelines, user journeys, git graphs, quadrant charts, requirement diagrams, sankey diagrams, and xychart (bar and line) charts. See [Mermaid support](docs/mermaid-support.md) (in Chinese) for the full syntax scope. Below are LiteMark's dark-theme preview renderings:
 
 <p align="center">
-  <img src="docs/images/mermaid/01-state-diagram.png" width="45%" align="top" alt="状态图">
-  <img src="docs/images/mermaid/02-flowchart.png" width="45%" align="top" alt="流程图">
+  <img src="docs/images/en/mermaid/01-state-diagram.png" width="45%" align="top" alt="State diagram">
+  <img src="docs/images/en/mermaid/02-flowchart.png" width="45%" align="top" alt="Flowchart">
 </p>
 <p align="center">
-  <img src="docs/images/mermaid/03-sankey-diagram.png" width="45%" align="top" alt="桑基图">
-  <img src="docs/images/mermaid/04-pie-chart.png" width="45%" align="top" alt="饼图">
+  <img src="docs/images/en/mermaid/03-sankey-diagram.png" width="45%" align="top" alt="Sankey diagram">
+  <img src="docs/images/en/mermaid/04-pie-chart.png" width="45%" align="top" alt="Pie chart">
 </p>
 <p align="center">
-  <img src="docs/images/mermaid/05-class-diagram.png" width="45%" align="top" alt="类图">
-  <img src="docs/images/mermaid/06-gantt-chart.png" width="45%" align="top" alt="甘特图">
+  <img src="docs/images/en/mermaid/05-class-diagram.png" width="45%" align="top" alt="Class diagram">
+  <img src="docs/images/en/mermaid/06-gantt-chart.png" width="45%" align="top" alt="Gantt chart">
 </p>
 <p align="center">
-  <img src="docs/images/mermaid/07-requirement-diagram.png" width="45%" align="top" alt="需求图">
-  <img src="docs/images/mermaid/08-xychart.png" width="45%" align="top" alt="柱线组合图">
+  <img src="docs/images/en/mermaid/07-requirement-diagram.png" width="45%" align="top" alt="Requirement diagram">
+  <img src="docs/images/en/mermaid/08-xychart.png" width="45%" align="top" alt="XY chart (bar and line)">
 </p>
 <p align="center">
-  <img src="docs/images/mermaid/09-mindmap.png" width="45%" align="top" alt="思维导图">
-  <img src="docs/images/mermaid/10-timeline.png" width="45%" align="top" alt="时间轴">
+  <img src="docs/images/en/mermaid/09-mindmap.png" width="45%" align="top" alt="Mind map">
+  <img src="docs/images/en/mermaid/10-timeline.png" width="45%" align="top" alt="Timeline">
 </p>
 <p align="center">
-  <img src="docs/images/mermaid/11-journey.png" width="45%" align="top" alt="用户旅程图">
-  <img src="docs/images/mermaid/12-quadrant-chart.png" width="45%" align="top" alt="象限图">
+  <img src="docs/images/en/mermaid/11-journey.png" width="45%" align="top" alt="User journey">
+  <img src="docs/images/en/mermaid/12-quadrant-chart.png" width="45%" align="top" alt="Quadrant chart">
 </p>
 <p align="center">
-  <img src="docs/images/mermaid/13-er-diagram.png" width="45%" align="top" alt="ER 图">
-  <img src="docs/images/mermaid/14-sequence-diagram.png" width="45%" align="top" alt="时序图">
+  <img src="docs/images/en/mermaid/13-er-diagram.png" width="45%" align="top" alt="ER diagram">
+  <img src="docs/images/en/mermaid/14-sequence-diagram.png" width="45%" align="top" alt="Sequence diagram">
 </p>
 <p align="center">
-  <img src="docs/images/mermaid/15-git-graph.png" width="45%" align="top" alt="Git 图">
+  <img src="docs/images/en/mermaid/15-git-graph.png" width="45%" align="top" alt="Git graph">
 </p>
 
-## 性能
+## Performance
 
-测试环境：Intel Ultra 7 155H、16+1T SSD、Windows 11；MinGW 13.1 64 位 + Ninja，Qt 6.12 Release。测试文档由 `tools/gen-bench-md.py` 生成，每种大小连跑 3 次取中位数；打开时间指从打开文件到第一帧正文显示。
+Test setup: Intel Ultra 7 155H, 16 GB RAM, 1 TB SSD, Windows 11; MinGW 13.1 64-bit + Ninja, Qt 6.12 Release. Test files were generated by `tools/gen-bench-md.py`; each size was run 3 times and the median is reported. Open time is measured from opening the file until the first frame of content is displayed.
 
-| 文件大小 | 打开到看见内容 | 读盘 | 解析 | 常驻内存 | 峰值内存 |
+| File size | Open to visible content | Disk read | Parse | Resident memory | Peak memory |
 | --- | --- | --- | --- | --- | --- |
 | 10 MB | **0.77 s** | 36 ms | 13 ms | 302 MB | 304 MB |
 | 100 MB | **1.09 s** | 331 ms | 144 ms | 460 MB | 460 MB |
 | 500 MB | **3.03 s** | 1681 ms | 730 ms | 1149 MB | 1210 MB |
 | 1 GB | **5.79 s** | 3588 ms | 1551 ms | 2054 MB | 2278 MB |
 
-大文件耗时近似线性增长；解析之后的建模与首帧基本是固定开销（约 0.6–0.7 s），内存约为文件体积的 1.9–2.2 倍（含约 280 MB 基础占用）。Mermaid 图表方面，单图解析平均 0.03–0.33 ms，200 张图冷排版约 23 ms，编辑可见行低于 1 ms。
+Open time grows roughly linearly with file size; after parsing, model building and first-frame rendering are largely fixed overhead (about 0.6–0.7 s), and memory is about 1.9–2.2 times the file size (including roughly 280 MB baseline). For Mermaid diagrams, parsing averages 0.03–0.33 ms per diagram, cold layout of 200 diagrams takes about 23 ms, and editing a visible line takes under 1 ms.
 
-## 下载
+## Download
 
-前往 [Releases](../../releases) 页面下载：
+Download from the [Releases](../../releases) page:
 
-- **Windows 10 / 11（64 位）**：`LiteMark-Setup-0.1.0.exe`（安装版，Qt6）
-- **Windows 7 SP1（64 位）**：`LiteMark-Setup-0.1.0-win7.exe`（安装版，Qt5.15 档位）
-- **Android**：`LiteMark-0.1.0-arm64-v8a.apk`（arm64-v8a release 正式签名包）
-- **macOS 14.4 及以上（Apple Silicon / Intel）**：`LiteMark-0.1.0-macos-universal.dmg` 或 `LiteMark-0.1.0-macos-universal.zip`（通用二进制）
+- **Windows 10 / 11 (64-bit)**: `LiteMark-Setup-0.1.0.exe` (installer, Qt 6)
+- **Windows 7 SP1 (64-bit)**: `LiteMark-Setup-0.1.0-win7.exe` (installer, Qt 5.15 build)
+- **Android**: `LiteMark-0.1.0-arm64-v8a.apk` (arm64-v8a release build, officially signed)
+- **macOS 14.4 or later (Apple Silicon / Intel)**: `LiteMark-0.1.0-macos-universal.dmg` or `LiteMark-0.1.0-macos-universal.zip` (universal binary)
 
-### macOS 首次打开
+### First launch on macOS
 
-macOS 版最低支持 **macOS 14.4**，覆盖 2018 年及以后机型。当前安装包为 ad-hoc 签名、未经 Apple 公证，从网络下载后首次打开会被 Gatekeeper 拦截：
+The macOS build requires **macOS 14.4** or later and covers models from 2018 onward. The current package is ad-hoc signed and not notarized by Apple, so Gatekeeper blocks the first launch after downloading from the web:
 
-1. 打开 DMG，把 `LiteMark.app` 拖入「应用程序」文件夹。
-2. 在「应用程序」中右键（或按住 Control 点击）LiteMark，选择「打开」，再点「打开」确认。
-3. 若仍被拦截：到「系统设置 → 隐私与安全性」，在底部点击「仍要打开」，之后即可正常双击启动。
+1. Open the DMG and drag `LiteMark.app` into the Applications folder.
+2. In Applications, right-click (or Control-click) LiteMark, choose Open, then click Open to confirm.
+3. If it is still blocked: go to System Settings → Privacy & Security and click Open Anyway at the bottom; after that LiteMark launches normally with a double-click.
 
-DMG 内附有 `首次打开说明.txt`。支持在 Finder 中对 `.md` 文件选择「打开方式 → LiteMark」，也支持把文件拖到 Dock 图标打开。
+The DMG includes `首次打开说明.txt` (first-launch instructions, in Chinese). You can also open `.md` files in Finder with Open With → LiteMark, or drag a file onto the Dock icon.
 
-### Windows 7 SP1 64 位补丁（按顺序装）
+### Windows 7 SP1 64-bit updates (install in order)
 
-Windows 7 仅支持 **64 位**。补丁文件不入库，按下面顺序从微软官方更新目录下载 **Windows 7 x64** 版本安装即可，全部装完后再重启一次：
+Windows 7 is supported in **64-bit only**. The updates are not bundled; download the **Windows 7 x64** versions from the Microsoft Update Catalog and install them in the order below, then restart once after all of them are installed:
 
-1. [KB4490628](https://www.catalog.update.microsoft.com/Search.aspx?q=KB4490628)：服务堆栈更新（SSU）
-2. [KB4474419](https://www.catalog.update.microsoft.com/Search.aspx?q=KB4474419)：v3，SHA-2 代码签名支持
-3. [KB2999226](https://www.catalog.update.microsoft.com/Search.aspx?q=KB2999226)：Universal CRT，按需；已装 VC++ 2015–2022 x64 运行库可跳过
+1. [KB4490628](https://www.catalog.update.microsoft.com/Search.aspx?q=KB4490628): Servicing Stack Update (SSU)
+2. [KB4474419](https://www.catalog.update.microsoft.com/Search.aspx?q=KB4474419): v3, SHA-2 code signing support
+3. [KB2999226](https://www.catalog.update.microsoft.com/Search.aspx?q=KB2999226): Universal CRT, if needed; skip it if the VC++ 2015–2022 x64 runtime is already installed
 
-VC 运行库不能替代 KB4490628 / KB4474419；暂不支持 32 位 Windows。
+The VC runtime cannot replace KB4490628 / KB4474419; 32-bit Windows is not supported.
 
-## 从源码构建
+## Build from source
 
-要求：CMake ≥ 3.21、C++20、Ninja（或 Make）。
+Requirements: CMake ≥ 3.21, C++20, Ninja (or Make).
 
-- **默认档位：Qt 6.12**，Windows 10/11（64 位）使用 MinGW 64 位或 MSVC；macOS 14.4 及以上使用 clang 构建通用二进制，打包流程见 `.github/workflows/macos.yml`。
-- **Android**：Qt 6.12，构建与打包见 [打包说明](package/README.md)。
-- **Win7 兼容：Qt 5.15.2**，MSVC 2019 64 位，用于 Windows 7 SP1 64 位，配置时传 `-DLITEMARK_USE_QT5=ON`。
+- **Default target: Qt 6.12** — Windows 10/11 (64-bit) with MinGW 64-bit or MSVC; macOS 14.4 and later builds a universal binary with clang, see `.github/workflows/macos.yml` for the packaging workflow.
+- **Android**: Qt 6.12; see the [packaging guide](package/README.md) (in Chinese) for build and packaging steps.
+- **Windows 7 compatibility: Qt 5.15.2**, MSVC 2019 64-bit, for Windows 7 SP1 64-bit; pass `-DLITEMARK_USE_QT5=ON` when configuring.
 
 ```bash
-# 默认档位（Qt 6.12）
+# Default target (Qt 6.12)
 cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Release \
-      -DCMAKE_PREFIX_PATH=<Qt安装目录>/6.12.0/mingw_64
+      -DCMAKE_PREFIX_PATH=<Qt install dir>/6.12.0/mingw_64
 cmake --build build
 
-# macOS（Qt 6.12，需 macOS 14.4+；不传 architectures 时为本机架构）
+# macOS (Qt 6.12, requires macOS 14.4+; builds for the host architecture unless architectures are given)
 cmake -G Ninja -B build-macos -DCMAKE_BUILD_TYPE=Release \
-      -DCMAKE_PREFIX_PATH=<Qt安装目录>/6.12.0/macos \
+      -DCMAKE_PREFIX_PATH=<Qt install dir>/6.12.0/macos \
       -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4 -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
 cmake --build build-macos
 
-# Win7 兼容档位（Qt 5.15）
+# Windows 7 compatibility target (Qt 5.15)
 cmake -G Ninja -B build-qt5 -DCMAKE_BUILD_TYPE=Release -DLITEMARK_USE_QT5=ON \
-      -DCMAKE_PREFIX_PATH=<Qt安装目录>/5.15.2/msvc2019_64
+      -DCMAKE_PREFIX_PATH=<Qt install dir>/5.15.2/msvc2019_64
 cmake --build build-qt5
 ```
 
-Windows 产物为 `build/LiteMark.exe`（Qt6）或 `build-qt5/LiteMark.exe`（Qt5），运行时需要对应 Qt 的 `bin` 目录在 `PATH` 中（正式分发由打包脚本拷贝运行时）。macOS 产物为 `build-macos/LiteMark.app`，使用 `macdeployqt` 拷贝 Qt 框架并 ad-hoc 签名。Android 构建与打包见 [打包说明](package/README.md)。
+On Windows the output is `build/LiteMark.exe` (Qt 6) or `build-qt5/LiteMark.exe` (Qt 5); at runtime the matching Qt `bin` directory must be on `PATH` (release packages copy the runtime with the packaging scripts). On macOS the output is `build-macos/LiteMark.app`, with Qt frameworks copied by `macdeployqt` and the bundle ad-hoc signed. For Android build and packaging, see the [packaging guide](package/README.md) (in Chinese).
 
-## 许可
+## License
 
-轻墨 LiteMark 以 [GNU General Public License v3.0 or later](LICENSE)（GPL-3.0-or-later）发布。第三方组件及其许可说明见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+LiteMark is released under the [GNU General Public License v3.0 or later](LICENSE) (GPL-3.0-or-later). See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) (in Chinese) for third-party components and their licenses.
 
-## 致谢
+## Acknowledgements
 
-- [md4c](https://github.com/mity/md4c) — Markdown 解析器（MIT License）
+- [md4c](https://github.com/mity/md4c) — Markdown parser (MIT License)
