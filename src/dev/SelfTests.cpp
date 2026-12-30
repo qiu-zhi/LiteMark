@@ -2760,8 +2760,9 @@ int runSelfTest()
     const QString absMarkdown = QStringLiteral("![abs](C:/litemark-abs-test/a.png)\n");
     const QString absExpected = QStringLiteral("file:///C:/litemark-abs-test/a.png");
 #else
+    // POSIX 绝对路径没有盘符，导出时按原样保留为绝对路径。
     const QString absMarkdown = QStringLiteral("![abs](/litemark-abs-test/a.png)\n");
-    const QString absExpected = QStringLiteral("file:///litemark-abs-test/a.png");
+    const QString absExpected = QStringLiteral("src=\"/litemark-abs-test/a.png\"");
 #endif
     absDoc.setText(absMarkdown);
     const QString absHtmlPath = QDir::tempPath() + QStringLiteral("/litemark-selftest-abs.html");
