@@ -143,7 +143,7 @@ Windows 产物为 `build/LiteMark.exe`（Qt6）或 `build-qt5/LiteMark.exe`（Qt
 
 ## 许可
 
-轻墨 LiteMark 以 [GNU General Public License v3.0 or later](LICENSE)（GPL-3.0-or-later）发布。第三方组件及其许可说明见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+轻墨 LiteMark 以 [GNU General Public License v3.0 or later](LICENSE)（GPL-3.0-or-later）发布。第三方组件及其许可说明见 [THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md)。
 
 ## 致谢
 

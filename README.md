@@ -143,7 +143,7 @@ On Windows the output is `build/LiteMark.exe` (Qt 6) or `build-qt5/LiteMark.exe`
 
 ## License
 
-LiteMark is released under the [GNU General Public License v3.0 or later](LICENSE) (GPL-3.0-or-later). See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) (in Chinese) for third-party components and their licenses.
+LiteMark is released under the [GNU General Public License v3.0 or later](LICENSE) (GPL-3.0-or-later). See [THIRD-PARTY-NOTICES.en.md](docs/THIRD-PARTY-NOTICES.en.md) for third-party components and their licenses.
 
 ## Acknowledgements
 
