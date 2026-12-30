@@ -1,0 +1,222 @@
+name: macOS Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-macos:
+    name: Build macOS universal app
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      QT_VERSION: "6.12.0"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        run: |
+          set -euo pipefail
+          V=$(sed -n 's/^project(LiteMark VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt | head -n1)
+          test -n "$V"
+          echo "LITEMARK_VERSION=$V" >> "$GITHUB_ENV"
+          echo "LiteMark version: $V"
+
+      - name: Cache Qt
+        uses: actions/cache@v4
+        with:
+          path: ~/Qt
+          key: qt-${{ env.QT_VERSION }}-macos-clang_64-v1
+
+      - name: Install Qt
+        run: |
+          set -euo pipefail
+          QT_DIR="$HOME/Qt/$QT_VERSION/macos"
+          if [ ! -x "$QT_DIR/bin/macdeployqt" ]; then
+            python3 -m pip install --quiet --user aqtinstall
+            python3 -m aqt install-qt mac desktop "$QT_VERSION" clang_64 -O "$HOME/Qt"
+          fi
+          test -x "$QT_DIR/bin/macdeployqt"
+          echo "QT_ROOT_DIR=$QT_DIR" >> "$GITHUB_ENV"
+          echo "$QT_DIR/bin" >> "$GITHUB_PATH"
+          "$QT_DIR/bin/qmake" -v
+
+      - name: Configure
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-macos \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4 \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          cmake --build build-macos --parallel 3
+
+      - name: Deploy Qt frameworks
+        run: |
+          set -euo pipefail
+          APP="build-macos/LiteMark.app"
+          test -d "$APP"
+          "$QT_ROOT_DIR/bin/macdeployqt" "$APP" -qmldir="$PWD/qml" -verbose=2
+          find "$APP/Contents/Frameworks" -type d -name Headers -prune -exec rm -rf {} +
+          find "$APP/Contents/Frameworks" -name '*.prl' -delete
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          mkdir -p artifacts
+          lipo -archs "$APP/Contents/MacOS/LiteMark" | tee artifacts/lipo.txt
+          plutil -p "$APP/Contents/Info.plist" | tee artifacts/info-plist.txt
+          ls -la "$APP/Contents/Resources" | tee artifacts/bundle-resources.txt
+
+      - name: Self-test
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          APP="build-macos/LiteMark.app"
+          mkdir -p artifacts
+          set +e
+          "$APP/Contents/MacOS/LiteMark" --selftest > artifacts/selftest.log 2>&1
+          rc=$?
+          set -e
+          echo "selftest_rc=$rc" | tee -a artifacts/selftest.log
+          tail -n 40 artifacts/selftest.log
+          exit "$rc"
+
+      - name: Prepare smoke test files
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          cat > artifacts/smoke-settings.ini <<'EOF'
+          [ui]
+          accent=mint
+          sidebarVisible=false
+          viewMode=1
+          bgKind=
+          pageBg=
+          bgMuted=false
+          einkMode=false
+
+          [preview]
+          fontSize=15
+          lineSpacing=150
+          maxWidth=0
+          showMermaid=true
+          showImages=true
+          padTop=16
+          padBottom=16
+          minimal=false
+          virtualPageButtons=false
+
+          [behavior]
+          recentLimit=10
+          EOF
+          cat > artifacts/macos-demo.md <<'EOF'
+          # LiteMark macOS 渲染验证
+
+          ## Mermaid 流程图
+
+          ```mermaid
+          flowchart LR
+            A[打开文档] --> B[分栏预览]
+            B --> C[导出 PDF]
+          ```
+
+          ## 中文与表格
+
+          | 功能 | 状态 |
+          | --- | --- |
+          | 编辑 | 正常 |
+          | 预览 | 正常 |
+          EOF
+
+      - name: Smoke screenshot - main window
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          APP="build-macos/LiteMark.app"
+          LITEMARK_SETTINGS_PATH="$PWD/artifacts/smoke-settings.ini" \
+          LITEMARK_SMOKE_SIZE=1400x900 \
+          LITEMARK_SMOKE_WAIT=4500 \
+          "$APP/Contents/MacOS/LiteMark" --smoke "$PWD/README.md" --smoke-out "$PWD/artifacts/macos-main.png" > artifacts/smoke-main.log 2>&1 || true
+          tail -n 20 artifacts/smoke-main.log || true
+          test -s artifacts/macos-main.png
+
+      - name: Smoke screenshot - Mermaid preview
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          APP="build-macos/LiteMark.app"
+          LITEMARK_SETTINGS_PATH="$PWD/artifacts/smoke-settings.ini" \
+          LITEMARK_SMOKE_VIEWMODE=2 \
+          LITEMARK_SMOKE_SIZE=1400x900 \
+          LITEMARK_SMOKE_WAIT=4500 \
+          "$APP/Contents/MacOS/LiteMark" --smoke "$PWD/artifacts/macos-demo.md" --smoke-out "$PWD/artifacts/macos-mermaid.png" > artifacts/smoke-mermaid.log 2>&1 || true
+          tail -n 20 artifacts/smoke-mermaid.log || true
+          test -s artifacts/macos-mermaid.png
+
+      - name: Gatekeeper and quarantine check
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          APP="build-macos/LiteMark.app"
+          xattr -w com.apple.quarantine "0081;00000000;Safari;" "$APP" || true
+          set +e
+          spctl -a -vv "$APP" > artifacts/gatekeeper-spctl.log 2>&1
+          echo "spctl_rc=$?" >> artifacts/gatekeeper-spctl.log
+          set -e
+          cat artifacts/gatekeeper-spctl.log
+          xattr -dr com.apple.quarantine "$APP" || true
+
+      - name: Package DMG and zip
+        run: |
+          set -euo pipefail
+          APP="build-macos/LiteMark.app"
+          VERSION="$LITEMARK_VERSION"
+          rm -rf dist
+          mkdir -p dist/dmg
+          cp -R "$APP" dist/dmg/
+          ln -s /Applications dist/dmg/Applications
+          hdiutil create -volname "LiteMark $VERSION" -srcfolder dist/dmg -ov -format UDZO "dist/LiteMark-${VERSION}-macos-universal.dmg"
+          ditto -c -k --keepParent "$APP" "dist/LiteMark-${VERSION}-macos-universal.zip"
+          hdiutil verify "dist/LiteMark-${VERSION}-macos-universal.dmg"
+          (cd dist && shasum -a 256 "LiteMark-${VERSION}-macos-universal.dmg" "LiteMark-${VERSION}-macos-universal.zip" > SHA256SUMS-macos.txt)
+          ls -lh dist
+          cat dist/SHA256SUMS-macos.txt
+
+      - name: Verify DMG
+        run: |
+          set -euo pipefail
+          DMG="dist/LiteMark-${LITEMARK_VERSION}-macos-universal.dmg"
+          MOUNT="$RUNNER_TEMP/lm-dmg"
+          rm -rf "$MOUNT"
+          mkdir -p "$MOUNT"
+          hdiutil attach -nobrowse -readonly "$DMG" -mountpoint "$MOUNT"
+          ls -la "$MOUNT" | tee artifacts/dmg-contents.txt
+          test -d "$MOUNT/LiteMark.app"
+          codesign --verify --deep --strict --verbose=2 "$MOUNT/LiteMark.app" 2>&1 | tee artifacts/dmg-codesign.log
+          hdiutil detach "$MOUNT"
+
+      - name: Upload macOS artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiteMark-macos-${{ env.LITEMARK_VERSION }}
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/SHA256SUMS-macos.txt
+            artifacts/*.png
+            artifacts/*.log
+            artifacts/*.txt
+          if-no-files-found: warn
+          retention-days: 14

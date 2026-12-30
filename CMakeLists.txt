@@ -2,6 +2,12 @@ cmake_minimum_required(VERSION 3.21)
 
 project(LiteMark VERSION 0.1.0 LANGUAGES C CXX)
 
+# macOS 默认最低系统版本：Qt 6.12 官方支持 macOS 14.4+。
+# 若改用 Qt 6.8 LTS 构建（支持 macOS 12+），可传 -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 覆盖。
+if(APPLE AND NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "14.4" CACHE STRING "Minimum macOS deployment target")
+endif()
+
 # 内部实验开关：默认关闭，桌面继续走原有 DirectoryScanner 路径。
 # Android / SAF 的工作区抽象验证时用 -DLITEMARK_WORKSPACE_PROVIDER=ON 打开；
 # 不在 UI 暴露。
@@ -416,11 +422,25 @@ if(WIN32)
     target_link_libraries(LiteMark PRIVATE shell32 psapi dwmapi)
 endif()
 
+# macOS 应用包：图标与 Info.plist（版本号、最低系统版本、高分屏）
+if(APPLE)
+    set(LITEMARK_MACOS_MIN_VERSION "${CMAKE_OSX_DEPLOYMENT_TARGET}")
+    set(LITEMARK_MACOS_ICON "${CMAKE_CURRENT_SOURCE_DIR}/resources/macos/LiteMark.icns")
+    set_source_files_properties("${LITEMARK_MACOS_ICON}" PROPERTIES
+        MACOSX_PACKAGE_LOCATION "Resources")
+    target_sources(LiteMark PRIVATE "${LITEMARK_MACOS_ICON}")
+endif()
+
 set_target_properties(LiteMark PROPERTIES
     WIN32_EXECUTABLE TRUE
     MACOSX_BUNDLE TRUE
     MACOSX_BUNDLE_BUNDLE_NAME "LiteMark"
     MACOSX_BUNDLE_GUI_IDENTIFIER "app.litemark.LiteMark"
+    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/resources/macos/Info.plist.in"
+    MACOSX_BUNDLE_ICON_FILE "LiteMark.icns"
+    MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+    MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+    MACOSX_BUNDLE_COPYRIGHT "Copyright (c) 2026 LiteMark"
 )
 
 # 自检入口：build/LiteMark --selftest（渲染、保存、导出 PDF/DOCX）

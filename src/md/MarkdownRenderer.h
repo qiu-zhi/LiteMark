@@ -36,9 +36,14 @@ struct RenderTheme {
     QColor literal;
     QColor preproc;
 
+#if defined(Q_OS_MACOS) || defined(Q_OS_MAC)
+    QString bodyFamily = QStringLiteral("PingFang SC");
+    QString monoFamily = QStringLiteral("Menlo");
+#else
     QString bodyFamily = QStringLiteral("Segoe UI");
-    int bodySize = 15;
     QString monoFamily = QStringLiteral("Consolas");
+#endif
+    int bodySize = 15;
     int codeSize = 13;
 };
 

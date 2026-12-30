@@ -447,8 +447,10 @@ QString AppSettings::settingsPath()
             QDir().mkpath(QFileInfo(abs).absolutePath());
             return abs;
         }
-#ifndef Q_OS_ANDROID
-        // 桌面端：配置优先放 exe 同级（便携式，跟着安装目录走）。
+#if !defined(Q_OS_ANDROID) && !defined(Q_OS_MACOS) && !defined(Q_OS_IOS)
+        // Windows 桌面端：配置优先放 exe 同级（便携式，跟着安装目录走）。
+        // macOS 的 exe 位于 .app/Contents/MacOS 内，不能往应用包里写配置（会破坏签名），
+        // 因此 macOS 固定使用 AppDataLocation。
         // 首次升级时若同级还没有配置，把旧版 AppData 里的配置迁过来；
         // 安装目录不可写（如装在受保护目录且未提权）时回退 AppData，保证能启动。
         const QString appDir = QCoreApplication::applicationDirPath();
@@ -777,6 +779,7 @@ QString AppSettings::editorFont() const
                                             QStringLiteral("Cascadia Code"),
                                             QStringLiteral("JetBrains Mono"),
                                             QStringLiteral("Consolas"),
+                                            QStringLiteral("Menlo"),
                                             QStringLiteral("DejaVu Sans Mono") });
         return picked.isEmpty()
                 ? QFontDatabase::systemFont(QFontDatabase::FixedFont).family()

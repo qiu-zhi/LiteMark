@@ -13136,7 +13136,12 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
             const QStringList candidates = {
                 QStringLiteral("C:/Windows/Fonts/arial.ttf"),
                 QStringLiteral("C:/Windows/Fonts/simhei.ttf"),
-                QStringLiteral("C:/Windows/Fonts/msyh.ttc")
+                QStringLiteral("C:/Windows/Fonts/msyh.ttc"),
+                QStringLiteral("/System/Library/Fonts/Supplemental/Arial.ttf"),
+                QStringLiteral("/System/Library/Fonts/Supplemental/Arial Unicode.ttf"),
+                QStringLiteral("/System/Library/Fonts/Supplemental/Songti.ttc"),
+                QStringLiteral("/System/Library/Fonts/PingFang.ttc"),
+                QStringLiteral("/System/Library/Fonts/STHeiti Light.ttc")
             };
             for (const QString &c : candidates) {
                 if (QFileInfo::exists(c)) {
@@ -13145,11 +13150,20 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
                 }
             }
             if (fontPath.isEmpty()) {
-                const QStringList fs = QDir(QStringLiteral("C:/Windows/Fonts"))
-                        .entryList({ QStringLiteral("*.ttf"), QStringLiteral("*.ttc") },
-                                   QDir::Files);
-                if (!fs.isEmpty())
-                    fontPath = QStringLiteral("C:/Windows/Fonts/") + fs.constFirst();
+                const QStringList dirs = {
+                    QStringLiteral("C:/Windows/Fonts"),
+                    QStringLiteral("/System/Library/Fonts"),
+                    QStringLiteral("/System/Library/Fonts/Supplemental")
+                };
+                for (const QString &dir : dirs) {
+                    const QStringList fs = QDir(dir)
+                            .entryList({ QStringLiteral("*.ttf"), QStringLiteral("*.ttc") },
+                                       QDir::Files);
+                    if (!fs.isEmpty()) {
+                        fontPath = dir + QStringLiteral("/") + fs.constFirst();
+                        break;
+                    }
+                }
             }
         }
 
