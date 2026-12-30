@@ -1192,12 +1192,12 @@ Item {
         const shift = (e.modifiers & Qt.ShiftModifier) !== 0;
         if (e.key === Qt.Key_Up || e.key === Qt.Key_Down) {
             const d = e.key === Qt.Key_Up ? -1 : 1;
-            const l = root.st.cursorLine + d;
-            if (l >= 0 && l < root.count) {
-                const x = canvas.caretX(root.st.cursorLine, root.st.cursorOffset);
-                // 上下移动是按"同一像素列"找落点，用 nearest（离哪边近算哪边），
-                // 和点击用的"落在字符左边缘"区分开：长行短行来回按 ↑↓ 才不会越走越偏。
-                const off = canvas.offsetAt(l, x, 2, true);
+            // 按视觉行走：一条长段落在版心里折成几段时，↑↓ 也逐段移动，
+            // 不能一步跨过整条逻辑行（用户 2026-12-30 反馈"按一下跳过整段"）。
+            const t = canvas.verticalMoveTarget(root.st.cursorLine, root.st.cursorOffset, d);
+            const l = t.line;
+            const off = t.offset;
+            if (l !== undefined && l >= 0) {
                 root.st.moveOrExtend(l, off, shift);
                 root.openInlineEditor(l, off);
                 root.ensureCaretVisible(l);

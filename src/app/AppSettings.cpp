@@ -1,5 +1,6 @@
 #include "AppSettings.h"
 
+#include "I18n.h"
 #include "md/PreviewImageCache.h"
 
 #include <QCoreApplication>
@@ -22,6 +23,13 @@ namespace LiteMark {
 
 namespace {
 AppSettings *g_settings = nullptr;
+
+QString normalizeLanguage(const QString &v)
+{
+    if (v == QLatin1String("zh_TW") || v == QLatin1String("en"))
+        return v;
+    return QStringLiteral("zh_CN");
+}
 
 QStringList allFontFamilies()
 {
@@ -366,11 +374,19 @@ AppSettings::AppSettings(QObject *parent)
 
     m_previewShowImages = m_settings.value(QStringLiteral("preview/showImages"), true).toBool();
     m_previewShowMermaid = m_settings.value(QStringLiteral("preview/showMermaid"), true).toBool();
+    m_previewAllowEdit = m_settings.value(QStringLiteral("preview/allowEdit"), false).toBool();
     m_previewMinimal = m_settings.value(QStringLiteral("preview/minimal"), false).toBool();
     m_virtualPageButtons =
             m_settings.value(QStringLiteral("preview/virtualPageButtons"), false).toBool();
     m_autoSaveSeconds = m_settings.value(QStringLiteral("behavior/autoSaveSeconds"), 0).toInt();
     m_recentLimit = qBound(5, m_settings.value(QStringLiteral("behavior/recentLimit"), 30).toInt(), 200);
+    // 未保存过界面语言时按系统首选语言自动识别（识别不到回退简体中文）；
+    // 自动识别结果不写回 settings.ini，只有用户手动选择后才落到 ui/language。
+    const QString savedLanguage =
+            m_settings.value(QStringLiteral("ui/language")).toString().trimmed();
+    m_language = savedLanguage.isEmpty()
+            ? I18n::detectSystemLanguage()
+            : normalizeLanguage(savedLanguage);
     m_sidebarVisible = m_settings.value(QStringLiteral("ui/sidebarVisible"), true).toBool();
     m_sidebarWidth = qBound(210, m_settings.value(QStringLiteral("ui/sidebarWidth"), 248).toInt(), 640);
     m_viewMode = qBound(0, m_settings.value(QStringLiteral("ui/viewMode"), 1).toInt(), 2);
@@ -720,6 +736,15 @@ void AppSettings::setPreviewShowMermaid(bool v)
     m_previewShowMermaid = v;
     persist("preview/showMermaid", v);
     emit previewShowMermaidChanged();
+}
+
+void AppSettings::setPreviewAllowEdit(bool v)
+{
+    if (m_previewAllowEdit == v)
+        return;
+    m_previewAllowEdit = v;
+    persist("preview/allowEdit", v);
+    emit previewAllowEditChanged();
 }
 
 void AppSettings::setPreviewMinimal(bool v)
@@ -1329,6 +1354,20 @@ void AppSettings::setBgOpacity(int v)
     m_bgOpacity = v;
     persist("ui/bgOpacity", v);
     emit bgOpacityChanged();
+}
+
+void AppSettings::setLanguage(const QString &v)
+{
+    const QString lang = normalizeLanguage(v);
+    if (m_language == lang) {
+        // 即使与当前自动识别结果相同，用户手动选择也要落盘，后续不再跟随系统。
+        if (!m_settings.contains(QStringLiteral("ui/language")))
+            persist("ui/language", lang);
+        return;
+    }
+    m_language = lang;
+    persist("ui/language", lang);
+    emit languageChanged();
 }
 
 void AppSettings::setEinkMode(bool v)

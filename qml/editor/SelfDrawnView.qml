@@ -20,6 +20,20 @@ Item {
     property int padTop: 0
     property int padBottom: 0
     property bool isLeft: false
+    // 设置「允许编辑」打开且当前是纯预览：单击正文就地打开富文本编辑层，
+    // 输入实时回写源码行；分栏模式下左栏本来就能编辑，这里保持 false。
+    property bool inlineEditEnabled: false
+    property int previewEditLine: -1
+    property string previewEditPrefix: ""
+    property bool previewEditPlain: false
+    property int previewEditBaseWeight: 400
+    property color previewEditColor: "#1f2328"
+    property real previewEditX: 0
+    property real previewEditY: 0
+    property real previewEditW: 100
+    property real previewEditH: 24
+    property bool previewEditSyncing: false
+    readonly property bool previewEditOpen: previewEditLine >= 0
     property bool fastScroll: false
     property color bgColor: "transparent"
     signal lineScrolled()
@@ -37,6 +51,80 @@ Item {
     // 避免滚动过程中边量边改总高导致内容与滚动条抖动。
     onVisibleChanged: if (visible) paint.requestPreseed()
     Component.onCompleted: if (visible) paint.requestPreseed()
+    onInlineEditEnabledChanged: if (!inlineEditEnabled) finishPreviewEdit()
+    onModelRefChanged: if (previewEditOpen) finishPreviewEdit()
+    onWidthChanged: if (previewEditOpen) finishPreviewEdit()
+
+    // ---- 纯预览就地编辑 ----
+    function flushPreviewEdit() {
+        if (previewEditSyncing || previewEditLine < 0 || !modelRef)
+            return;
+        const line = previewEditLine;
+        if (line >= modelRef.count)
+            return;
+        const old = modelRef.lineText(line);
+        const len = editText.length;
+        let body = "";
+        if (previewEditPlain) {
+            body = editText.getText(0, len).replace(/\r\n?/g, " ").replace(/\n/g, " ");
+        } else {
+            const html = editText.getFormattedText(0, len);
+            body = paint.richHtmlToMarkdown(html, previewEditBaseWeight)
+                   .replace(/\r\n?/g, " ").replace(/\n/g, " ");
+        }
+        const next = previewEditPrefix + body;
+        if (next === old)
+            return;
+        modelRef.replaceRange(modelRef.lineStart(line), old.length, next, true);
+        if (previewEditOpen) {
+            const info = paint.lineEditInfo(line);
+            if (info && info.editable) {
+                previewEditY = info.y;
+                previewEditW = info.w;
+                previewEditH = info.h;
+                previewEditColor = info.color;
+            }
+        }
+    }
+    function finishPreviewEdit() {
+        if (previewEditLine < 0)
+            return;
+        flushPreviewEdit();
+        previewEditSyncing = true;
+        previewEditLine = -1;
+        previewEditPrefix = "";
+        paint.editingLine = -1;
+        editText.text = "";
+        previewEditSyncing = false;
+    }
+    function startPreviewEdit(line, pos) {
+        if (!inlineEditEnabled || !modelRef)
+            return false;
+        if (previewEditOpen)
+            finishPreviewEdit();
+        const info = paint.lineEditInfo(line);
+        if (!info || !info.editable)
+            return false;
+        const full = modelRef.lineText(line);
+        const body = modelRef.linePlainBody(line);
+        const prefixLen = Math.max(0, full.length - body.length);
+        previewEditSyncing = true;
+        previewEditLine = line;
+        previewEditPrefix = full.slice(0, prefixLen);
+        previewEditPlain = info.plain === true;
+        previewEditBaseWeight = info.baseWeight || 400;
+        previewEditColor = info.color || root.pInk;
+        previewEditX = info.x;
+        previewEditY = info.y;
+        previewEditW = info.w;
+        previewEditH = info.h;
+        paint.editingLine = line;
+        editText.text = info.html || "";
+        previewEditSyncing = false;
+        editText.cursorPosition = Math.max(0, Math.min(pos || 0, editText.length));
+        editText.forceActiveFocus();
+        return true;
+    }
 
     // ---- 主题 / 字体注入 ----
     // 三段式的"文字层"：极性只看 Tokens.effectiveDark（遮罩），不再各看各的
@@ -446,6 +534,8 @@ Item {
                 }
                 if (m.button !== Qt.LeftButton)
                     return;
+                if (root.previewEditOpen)
+                    root.finishPreviewEdit();
                 // 三击选整行（Qt 的 MouseArea 没有 tripleClicked 信号，按 clickCount 判）
                 if (m.clickCount >= 3) {
                     const p = paint.posAt(m.x, m.y);
@@ -477,8 +567,15 @@ Item {
                     return;
                 }
                 const href = paint.linkAt(m.x, m.y);
-                if (href !== "")
+                if (href !== "") {
                     root.openLink(href);
+                    return;
+                }
+                if (root.inlineEditEnabled) {
+                    const p = paint.posAt(m.x, m.y);
+                    if (p.line >= 0)
+                        root.startPreviewEdit(p.line, p.pos);
+                }
             }
             onDoubleClicked: (m) => {
                 if (m.button !== Qt.LeftButton)
@@ -536,8 +633,53 @@ Item {
         Connections {
             target: paint
             function onContentYChanged() {
+                if (root.previewEditOpen)
+                    root.finishPreviewEdit();
                 if (mouse.selecting)
                     mouse.extendTo(mouse.lastX, mouse.lastY);
+            }
+        }
+    }
+
+    // ---- 纯预览就地编辑：一个富文本 TextEdit 浮在正在编辑的行上 ----
+    // 行背景 / 列表标记仍由画布绘制；画布跳过该行正文（paint.editingLine），
+    // 这里用同一份富文本文档承接输入，输入后即时转回源码并重排整篇。
+    TextEdit {
+        id: editText
+        objectName: "previewInlineEditor"
+        visible: root.previewEditOpen
+        z: 20
+        x: root.previewEditX
+        y: root.previewEditY
+        width: root.previewEditW
+        height: Math.max(root.previewEditH, contentHeight + 2)
+        textFormat: TextEdit.RichText
+        wrapMode: TextEdit.Wrap
+        selectByMouse: true
+        selectByKeyboard: true
+        persistentSelection: false
+        activeFocusOnPress: true
+        color: root.previewEditColor
+        selectionColor: Tokens.accent
+        selectedTextColor: "#ffffff"
+        leftPadding: 0
+        rightPadding: 0
+        topPadding: 0
+        bottomPadding: 0
+        clip: false
+        cursorVisible: true
+        onTextChanged: {
+            if (!root.previewEditSyncing)
+                root.flushPreviewEdit();
+        }
+        onActiveFocusChanged: {
+            if (!activeFocus && root.previewEditOpen && !root.previewEditSyncing)
+                root.finishPreviewEdit();
+        }
+        Keys.onPressed: (e) => {
+            if (e.key === Qt.Key_Escape || e.key === Qt.Key_Return || e.key === Qt.Key_Enter) {
+                root.finishPreviewEdit();
+                e.accepted = true;
             }
         }
     }
@@ -552,9 +694,9 @@ Item {
         function openAt(x, y) {
             const win = root.Window.window;
             items = [
-                { text: "复制", shortcut: "Ctrl+C", enabled: paint.hasSelection,
+                { text: Tr.t("复制"), shortcut: "Ctrl+C", enabled: paint.hasSelection,
                   action: () => root.copyPreviewSelection() },
-                { text: "全选", shortcut: "Ctrl+A",
+                { text: Tr.t("全选"), shortcut: "Ctrl+A",
                   action: () => paint.selectAllText() }
             ];
             open();
@@ -603,7 +745,7 @@ Item {
 
         Text {
             anchors.centerIn: parent
-            text: "复制"
+            text: Tr.t("复制")
             color: "#ffffff"
             font.pixelSize: 15
             font.bold: true

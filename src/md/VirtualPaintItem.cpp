@@ -3,11 +3,13 @@
 #include "MermaidDiagram.h"
 #include "PreviewImageCache.h"
 #include "TocListModel.h"
+#include "app/I18n.h"
 
 #include <QAbstractTextDocumentLayout>
 #include <QClipboard>
 #include <QDateTime>
 #include <QFile>
+#include <QFontInfo>
 #include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QPainter>
@@ -20,7 +22,9 @@
 #include <QThread>
 #include <QPointer>
 #include <QTextBlockFormat>
+#include <QTextCharFormat>
 #include <QTextCursor>
+#include <QTextFragment>
 #include <QTextLayout>
 #include <QTimer>
 #include <QtMath>
@@ -168,6 +172,77 @@ void addSelection(QAbstractTextDocumentLayout::PaintContext &ctx, QTextDocument 
     ctx.selections.append(s);
 }
 
+// ---- 纯预览就地编辑：富文本片段 → 行内 Markdown ----
+// QTextDocument::toMarkdown 在部分 Qt 6 版本会把粗体 / 斜体丢掉，而且 Qt5 没有；
+// 这里按 QTextCharFormat 自己拼，够覆盖预览支持的行内样式。
+QString escapeInlineMarkdown(const QString &s)
+{
+    QString out;
+    out.reserve(s.size() + 8);
+    for (const QChar ch : s) {
+        const ushort u = ch.unicode();
+        if (u == '\\' || u == '*' || u == '_' || u == '`' || u == '[' || u == ']'
+                || u == '~' || u == '<' || u == '>')
+            out += QLatin1Char('\\');
+        out += ch;
+    }
+    return out;
+}
+
+QString formatInlineMarkdown(const QString &raw, const QTextCharFormat &fmt, int baseWeight,
+                             const QString &baseFamily)
+{
+    if (raw.isEmpty())
+        return {};
+    int a = 0, b = raw.size();
+    while (a < b && raw.at(a).isSpace())
+        ++a;
+    while (b > a && raw.at(b - 1).isSpace())
+        --b;
+    if (a == b)
+        return escapeInlineMarkdown(raw);
+    const QString lead = raw.left(a);
+    const QString core = raw.mid(a, b - a);
+    const QString tail = raw.mid(b);
+
+    // <code> 的 font-family:'monospace' 会被字体回退解析成实际等宽字体（如 Courier New），
+    // 和正文默认字体不同；用 QFontInfo 的固定宽度判定识别行内代码。
+    const QString fam = fmt.font().family();
+    const bool monoFamily = QFontInfo(fmt.font()).fixedPitch()
+                            && fam.compare(baseFamily, Qt::CaseInsensitive) != 0;
+    const bool code = monoFamily || fmt.fontFixedPitch();
+    if (code) {
+        int ticks = 1;
+        while (core.contains(QString(ticks, QLatin1Char('`'))))
+            ++ticks;
+        const QString fence(ticks, QLatin1Char('`'));
+        QString inner = core;
+        if (inner.startsWith(QLatin1Char(' ')) || inner.endsWith(QLatin1Char(' '))
+                || inner.contains(QLatin1Char('`')))
+            inner = QLatin1Char(' ') + inner + QLatin1Char(' ');
+        return lead + fence + inner + fence + tail;
+    }
+
+    QString t = escapeInlineMarkdown(core);
+    const bool link = !fmt.anchorHref().isEmpty();
+    const bool bold = fmt.fontWeight() > baseWeight + 50
+                      || (baseWeight < 600 && fmt.fontWeight() >= 600);
+    const bool italic = fmt.fontItalic();
+    const bool strike = fmt.fontStrikeOut();
+    const bool underline = fmt.fontUnderline() && !link;
+    if (italic)
+        t = QLatin1Char('*') + t + QLatin1Char('*');
+    if (bold)
+        t = QStringLiteral("**") + t + QStringLiteral("**");
+    if (strike)
+        t = QStringLiteral("~~") + t + QStringLiteral("~~");
+    if (underline)
+        t = QStringLiteral("<u>") + t + QStringLiteral("</u>");
+    if (link)
+        t = QLatin1Char('[') + t + QStringLiteral("](") + fmt.anchorHref() + QLatin1Char(')');
+    return lead + t + tail;
+}
+
 } // namespace
 
 VirtualPaintItem::VirtualPaintItem(QQuickItem *parent)
@@ -201,6 +276,14 @@ VirtualPaintItem::VirtualPaintItem(QQuickItem *parent)
     // 动图换帧：只是画面变了，行高没变，重画即可（布局缓存不动）。
     connect(PreviewImageCache::global(), &PreviewImageCache::frameTick, this, [this] {
         invalidateFrame();
+    });
+
+    // 界面语言切换：预览里 C++ 直绘的文案（折叠提示、图片占位、目录空态）要重画，
+    // 行富文本里也有内联 HTML 图片占位等文字，布局缓存一并清掉。
+    connect(I18n::instance(), &I18n::languageChanged, this, [this] {
+        clearLayoutCache();
+        invalidateFrame();
+        emit totalChanged();
     });
 }
 
@@ -1385,11 +1468,11 @@ void VirtualPaintItem::drawTocBlock(QPainter &p, int line, qreal y,
         if (g.total <= 0) {
             p.setPen(m_ink3);
             p.drawText(QRectF(g.padX, g.entriesTop, qMax<qreal>(20, w - g.padX * 2), g.entriesH),
-                       Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("暂无标题目录"));
+                       Qt::AlignLeft | Qt::AlignVCenter, I18n::translate(QStringLiteral("暂无标题目录")));
         } else if (loaded <= 0) {
             p.setPen(m_ink3);
             p.drawText(QRectF(g.padX, g.entriesTop, qMax<qreal>(20, w - g.padX * 2), g.entriesH),
-                       Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("正在加载目录…"));
+                       Qt::AlignLeft | Qt::AlignVCenter, I18n::translate(QStringLiteral("正在加载目录…")));
             requestFirst = true;
         } else {
             const qreal scrollbarReserve = (loaded * g.rowH > g.entriesH + 0.5)
@@ -1442,7 +1525,7 @@ void VirtualPaintItem::drawTocBlock(QPainter &p, int line, qreal y,
             const int hintPx = qBound(9, fontPx - 4, 12);
             hintFont.setPixelSize(hintPx);
             const QFontMetricsF hfm(hintFont);
-            QString hint = QStringLiteral("正在加载更多…");
+            QString hint = I18n::translate(QStringLiteral("正在加载更多…"));
             const qreal maxChipW = qMax<qreal>(36, w - g.padX * 2 - kTocScrollBarW - 8);
             if (hfm.horizontalAdvance(hint) + 16 > maxChipW)
                 hint = hfm.elidedText(hint, Qt::ElideRight, qMax<qreal>(10, maxChipW - 16));
@@ -1795,7 +1878,7 @@ void VirtualPaintItem::drawLine(QPainter &p, int line, qreal y) const
                     p.setPen(m_ink3);
                     p.drawText(QRectF(kCodeInset, y, w - kCodeInset * 2, ll.height),
                                Qt::AlignRight | Qt::AlignVCenter,
-                               QStringLiteral("… 已折叠"));
+                               I18n::translate(QStringLiteral("… 已折叠")));
                     p.restore();
                 }
             }
@@ -1909,7 +1992,7 @@ void VirtualPaintItem::drawLine(QPainter &p, int line, qreal y) const
                     p.fillRect(dst, m_surf2);
                     p.setPen(m_ink3);
                     p.drawText(dst, Qt::AlignCenter,
-                               part.alt.isEmpty() ? QStringLiteral("图片") : part.alt);
+                               part.alt.isEmpty() ? I18n::translate(QStringLiteral("图片")) : part.alt);
                 }
             }
             p.restore();
@@ -1919,7 +2002,7 @@ void VirtualPaintItem::drawLine(QPainter &p, int line, qreal y) const
             break;      // 「显示图片」关闭：按原始文本走通用富文本绘制
         p.fillRect(QRectF(0, y, qMin(w, 320.0), ll.height), m_surf2);
         p.setPen(m_ink3);
-        p.drawText(QRectF(0, y, qMin(w, 320.0), ll.height), Qt::AlignCenter, QStringLiteral("图片"));
+        p.drawText(QRectF(0, y, qMin(w, 320.0), ll.height), Qt::AlignCenter, I18n::translate(QStringLiteral("图片")));
         p.restore();
         return;
     }
@@ -1927,19 +2010,20 @@ void VirtualPaintItem::drawLine(QPainter &p, int line, qreal y) const
     }
 
     if (ll.doc) {
+        const bool quote = rec.kind == LineQuote;
+        // 与 layout() 同口径：普通行块首 2；引用块上下内边距统一，且文字从竖线右侧让开。
+        const qreal padT = quote ? quotePadTop(rec.flags)
+                                 : ((rec.flags & FlagBlockFirst) ? 8 : 2);
+        if (line != m_editingLine) {
         const bool codeBody = rec.kind == LineFenceBody || rec.kind == LineCodeIndented
                               || rec.kind == LineHtml;
         const bool heading = rec.kind >= LineH1 && rec.kind <= LineH9;
-        const bool quote = rec.kind == LineQuote;
         QColor col = codeBody ? m_ink : rec.kind == LineHtml ? m_ink3
                      : rec.kind == LineToc ? m_accent
                      : quote ? m_ink2 : heading ? m_head : m_ink;
         // 任务项已完成：正文淡一档，和"未完成"一眼能分出来。
         if (ll.taskDone)
             col = m_ink3;
-        // 与 layout() 同口径：普通行块首 2；引用块上下内边距统一，且文字从竖线右侧让开。
-        const qreal padT = quote ? quotePadTop(rec.flags)
-                                 : ((rec.flags & FlagBlockFirst) ? 8 : 2);
         // ll.textX：引用 = 竖线 + 内边距；列表 = 缩进 + 标记槽；代码 = 页边距。
         // ll.textDy：引用块把行距余量对半下移，文字在底色带里垂直居中。
         const qreal padL = ll.textX;
@@ -1973,6 +2057,7 @@ void VirtualPaintItem::drawLine(QPainter &p, int line, qreal y) const
         }
         ll.doc->documentLayout()->draw(&p, ctx);
         p.restore();
+        }
 
         // 列表标记：圆点 / 序号 / 复选框。基线跟正文第一行对齐。
         if (rec.kind == LineListItem) {
@@ -2397,6 +2482,93 @@ static int hitPosInDoc(const QTextDocument *doc, qreal dx, qreal dy)
     // CursorBetweenCharacters 会把空格 / 宽字的右半格算到下一个字，屏幕上看起来
     // 就是"点在空格上，光标却跳到下一个字前面"（用户报的"空格无法落地"）。
     return qMax(0, ln.xToCursor(qMax(0.0, dx), QTextLine::CursorOnCharacter));
+}
+
+void VirtualPaintItem::setEditingLine(int line)
+{
+    if (m_editingLine == line)
+        return;
+    m_editingLine = line;
+    invalidateFrame();
+    emit editingLineChanged();
+}
+
+QVariantMap VirtualPaintItem::lineEditInfo(int line) const
+{
+    QVariantMap info;
+    info.insert(QStringLiteral("editable"), false);
+    if (!m_model || line < 0 || line >= m_model->count())
+        return info;
+    const LineRecord rec = m_model->lineRecord(line);
+    bool editable = false;
+    bool plain = false;
+    switch (rec.kind) {
+    case LineParagraph:
+    case LineH1: case LineH2: case LineH3:
+    case LineH4: case LineH5: case LineH6:
+    case LineH7: case LineH8: case LineH9:
+    case LineQuote:
+    case LineListItem:
+    case LineListCont:
+        editable = true;
+        break;
+    case LineFenceBody:
+    case LineCodeIndented:
+    case LineHtml:
+        editable = true;
+        plain = true;
+        break;
+    default:
+        break;
+    }
+    if (!editable)
+        return info;
+    const LineLayout ll = layout(line);
+    if (!ll.doc)
+        return info;
+    const bool codeBody = rec.kind == LineFenceBody || rec.kind == LineCodeIndented
+                          || rec.kind == LineHtml;
+    const bool heading = rec.kind >= LineH1 && rec.kind <= LineH9;
+    QColor col = codeBody ? m_ink
+                : rec.kind == LineQuote ? m_ink2
+                : heading ? m_head : m_ink;
+    if (ll.taskDone)
+        col = m_ink3;
+    const qreal padT = linePadTop(rec);
+    const qreal docW = ll.doc->textWidth() > 0 ? ll.doc->textWidth()
+                                                : qMax<qreal>(1.0, m_colWidth - ll.textX);
+    const qreal docH = ll.doc->documentLayout()->documentSize().height();
+    info.insert(QStringLiteral("editable"), true);
+    info.insert(QStringLiteral("plain"), plain);
+    info.insert(QStringLiteral("html"), ll.doc->toHtml());
+    info.insert(QStringLiteral("baseWeight"), int(ll.doc->defaultFont().weight()));
+    info.insert(QStringLiteral("color"), col.name(QColor::HexArgb));
+    info.insert(QStringLiteral("x"), m_colX + ll.textX);
+    info.insert(QStringLiteral("y"), rowTop(line) + padT + ll.textDy);
+    info.insert(QStringLiteral("w"), qMax<qreal>(40.0, docW));
+    info.insert(QStringLiteral("h"), qMax<qreal>(16.0, docH));
+    return info;
+}
+
+QString VirtualPaintItem::richHtmlToMarkdown(const QString &html, int baseWeight) const
+{
+    QTextDocument doc;
+    doc.setHtml(html);
+    const QString baseFamily = doc.defaultFont().family();
+    QStringList blocks;
+    for (QTextBlock blk = doc.begin(); blk.isValid(); blk = blk.next()) {
+        QString line;
+        for (QTextBlock::iterator it = blk.begin(); !it.atEnd(); ++it) {
+            const QTextFragment frag = it.fragment();
+            if (!frag.isValid())
+                continue;
+            line += formatInlineMarkdown(frag.text(), frag.charFormat(), baseWeight, baseFamily);
+        }
+        blocks.append(line);
+    }
+    while (blocks.size() > 1 && blocks.last().isEmpty())
+        blocks.removeLast();
+    return blocks.join(QLatin1Char(' '));
 }
 
 QVariantMap VirtualPaintItem::posAt(qreal x, qreal y) const

@@ -188,6 +188,13 @@ public:
     // 鼠标 (x, y) 落在哪一行的第几个字符（行内富文本文档的字符位置）；
     // 不在任何行返回 { line:-1, pos:0 }。
     Q_INVOKABLE QVariantMap posAt(qreal x, qreal y) const;
+    // ---- 纯预览就地编辑：只暴露可编辑行的富文本 / 几何，文字仍由 QML TextEdit 输入 ----
+    Q_INVOKABLE QVariantMap lineEditInfo(int line) const;
+    // 把 TextEdit.getFormattedText() 的 HTML 片段转回行内 Markdown（不依赖 Qt 的 toMarkdown，Qt5 也可用）。
+    Q_INVOKABLE QString richHtmlToMarkdown(const QString &html, int baseWeight) const;
+    Q_PROPERTY(int editingLine READ editingLine WRITE setEditingLine NOTIFY editingLineChanged)
+    int editingLine() const { return m_editingLine; }
+    void setEditingLine(int line);
     // 双击 / 长按选词（预览里的双击、三击以前是空动作）。
     Q_INVOKABLE void selectWordAt(int line, int pos);
     Q_INVOKABLE void selectLineAt(int line);
@@ -246,6 +253,7 @@ signals:
     void pinEndChanged();
     void showImagesChanged();
     void showMermaidChanged();
+    void editingLineChanged();
 
 private:
     struct LineLayout {
@@ -427,6 +435,8 @@ private:
     // 查找高亮：按词搜渲染文本；当前那一处 = (行号, 该行里第几个命中)
     QString m_findNeedle;
     bool m_findCase = false;
+    // 纯预览正在编辑的行：绘制时跳过该行正文（由 QML 的 TextEdit 叠在上面），其余背景保留。
+    int m_editingLine = -1;
     bool m_findWord = false;
     int m_findLine = -1;
     int m_findNth = -1;

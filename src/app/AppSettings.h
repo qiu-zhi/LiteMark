@@ -110,6 +110,9 @@ class AppSettings : public QObject
     // 预览是否把 mermaid 代码段渲染成图表（默认开启；关掉后按普通代码块显示）
     Q_PROPERTY(bool previewShowMermaid READ previewShowMermaid WRITE setPreviewShowMermaid
                NOTIFY previewShowMermaidChanged)
+    // 纯预览页面是否允许直接编辑正文（默认关闭；打开后点击预览文字就地编辑并回写源码）
+    Q_PROPERTY(bool previewAllowEdit READ previewAllowEdit WRITE setPreviewAllowEdit
+               NOTIFY previewAllowEditChanged)
     // 「预览即精简」：进预览（viewMode=2）就自动收掉工具栏 / 标签条 / 状态条，
     // 只留正文；退预览就恢复。原来"阅读模式"是工具栏上一个独立按钮，
     // 2026-12-12 用户定：融进设置，按钮去掉（少一个按钮，也少一种模式概念）。
@@ -174,6 +177,10 @@ class AppSettings : public QObject
     // 只是精简 chrome 的形态，仍允许。落盘（ui/einkMode）。
     Q_PROPERTY(bool einkMode READ einkMode WRITE setEinkMode NOTIFY einkModeChanged)
 
+    // ---- 语言 ----
+    // 界面语言："zh_CN"（默认，简体中文）| "zh_TW"（繁體中文）| "en"（English）。
+    Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY languageChanged)
+
 public:
     static AppSettings *instance();
     static AppSettings *create(QQmlEngine *qml, QJSEngine *js);
@@ -218,6 +225,7 @@ public:
     int pagePadBottom() const { return m_pagePadBottom; }
     bool previewShowImages() const { return m_previewShowImages; }
     bool previewShowMermaid() const { return m_previewShowMermaid; }
+    bool previewAllowEdit() const { return m_previewAllowEdit; }
     bool previewMinimal() const { return m_previewMinimal; }
     bool virtualPageButtons() const { return m_virtualPageButtons; }
 
@@ -244,6 +252,7 @@ public:
     bool readingMode() const { return m_readingMode; }
     int bgOpacity() const { return m_bgOpacity; }
     bool einkMode() const { return m_einkMode; }
+    QString language() const { return m_language; }
 
     QColor accentColor(bool dark) const;
 
@@ -273,6 +282,7 @@ public:
     void setPagePadBottom(int v);
     void setPreviewShowImages(bool v);
     void setPreviewShowMermaid(bool v);
+    void setPreviewAllowEdit(bool v);
     void setPreviewMinimal(bool v);
     void setVirtualPageButtons(bool v);
     void setAutoSaveSeconds(int v);
@@ -296,6 +306,7 @@ public:
     void setReadingMode(bool v);
     void setBgOpacity(int v);
     void setEinkMode(bool v);
+    void setLanguage(const QString &v);
 
     Q_INVOKABLE QString dataPath() const;
     // 配置文件真实路径（进程内缓存一次，避免运行中因写探测结果变化在便携目录与 AppData 间漂移）。
@@ -348,6 +359,7 @@ signals:
     void pagePadChanged();
     void previewShowImagesChanged();
     void previewShowMermaidChanged();
+    void previewAllowEditChanged();
     void previewMinimalChanged();
     void virtualPageButtonsChanged();
     void autoSaveSecondsChanged();
@@ -364,6 +376,7 @@ signals:
     void readingModeChanged();
     void bgOpacityChanged();
     void einkModeChanged();
+    void languageChanged();
 
 private:
     explicit AppSettings(QObject *parent = nullptr);
@@ -424,6 +437,7 @@ private:
     int m_pagePadBottom = 24;
     bool m_previewShowImages = true;
     bool m_previewShowMermaid = true;
+    bool m_previewAllowEdit = false;
     bool m_previewMinimal = false;
     bool m_virtualPageButtons = false;
     int m_autoSaveSeconds = 0;
@@ -448,6 +462,7 @@ private:
     int m_bgOpacity = 100;
     // 墨水屏模式（落盘）：禁动画 / 禁透明 / 背景只留纯色或静态图片
     bool m_einkMode = false;
+    QString m_language = QStringLiteral("zh_CN");
 };
 
 } // namespace LiteMark

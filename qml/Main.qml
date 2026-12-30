@@ -172,8 +172,8 @@ ApplicationWindow {
         app.backArmed = true;
         backTimer.restart();
         app.toast(app.currentDoc && app.currentDoc.modified
-                  ? "有未保存修改，再按一次返回退出"
-                  : "再按一次返回退出");
+                  ? Tr.t("有未保存修改，再按一次返回退出")
+                  : Tr.t("再按一次返回退出"));
         return true;
     }
     // Android 返回键。ApplicationWindow 不是 Item，挂不了 Keys；用 Shortcut 接
@@ -215,7 +215,12 @@ ApplicationWindow {
     // 原生交换链，而重建只在**尺寸真的变过一帧**时才发生（见 refreshWindowSurface），
     // 所以只在"透明 ↔ 不透明"翻转的那一刻做一次 1px 微动，拖滑杆时不跟着抖。
     readonly property bool glass: Tokens.glassSheet
-    onGlassChanged: if (!Tokens.mobile) app.refreshWindowSurface()
+    // 窗口几何恢复完成前不响应透明切换：启动时 glass 绑定初值就会触发
+    // onGlassChanged，若赶在 restoreWindowGeometry() 前微动宽度，会把默认
+    // 1280 记成 _surfaceRestoreWidth，60ms 后把用户保存的窗口宽度改回 1280
+    //（背景透明度 < 100 / 粒子等半透明外观下，窄窗口下次打开会突然变宽）。
+    property bool windowGeometryRestored: false
+    onGlassChanged: if (!Tokens.mobile && app.windowGeometryRestored) app.refreshWindowSurface()
     // 退出时要还原的视图模式（阅读只依附预览，退出回到进来之前的编辑 / 分栏 / 预览）
     property int readingPrevViewMode: 1
 
@@ -288,7 +293,7 @@ ApplicationWindow {
             return;
         }
         if (!app.currentDoc.save())
-            app.toast("保存失败");
+            app.toast(Tr.t("保存失败"));
     }
 
     function saveAsDialog() {
@@ -307,7 +312,7 @@ ApplicationWindow {
         if (!app.currentDoc || FileTaskRunner.running)
             return;
         if (app.currentDoc.untitled) {
-            app.toast("请先保存文档");
+            app.toast(Tr.t("请先保存文档"));
             return;
         }
         pdfDialog.open();
@@ -317,7 +322,7 @@ ApplicationWindow {
         if (!app.currentDoc || FileTaskRunner.running)
             return;
         if (app.currentDoc.untitled) {
-            app.toast("请先保存文档");
+            app.toast(Tr.t("请先保存文档"));
             return;
         }
         docxDialog.open();
@@ -562,7 +567,7 @@ ApplicationWindow {
             } else if (doc.save()) {
                 continuePending();
             } else {
-                app.toast("保存失败");
+                app.toast(Tr.t("保存失败"));
             }
         } else if (index === 1) {   // 不保存
             doc.setModified(false);
@@ -777,7 +782,7 @@ ApplicationWindow {
         if (app.reading || (AppSettings.einkMode && !mobile))
             return;
         if (!app.currentDoc) {
-            app.toast("先打开一篇文档，再进入精简模式");
+            app.toast(Tr.t("先打开一篇文档，再进入精简模式"));
             return;
         }
         if (AppController.busy)
@@ -872,9 +877,10 @@ ApplicationWindow {
     // 实测只有**尺寸真的变过一帧**才会重建，所以这里把宽度顶 1px、等一帧再改回来：
     // 60ms 里那 1px 肉眼看不出来，最终几何还是原来的值。
     property real _surfaceRestoreWidth: 0
+    property real _surfaceWiggleWidth: 0
     function refreshWindowSurface() {
         // Android 窗口本来就是不透明合成，微动没有意义还会触发一次重排。
-        if (Tokens.mobile)
+        if (Tokens.mobile || !app.windowGeometryRestored)
             return;
         // 一次微动还没收回就别叠加：第二次读到的 w 已经是 +1 的那个值，
         // 目标宽度会记错，最终尺寸永远多 1px。
@@ -882,6 +888,7 @@ ApplicationWindow {
             return;
         const w = app.width;
         app._surfaceRestoreWidth = w;
+        app._surfaceWiggleWidth = w + 1;
         app.width = w + 1;
         surfaceRestoreTimer.restart();
     }
@@ -891,7 +898,9 @@ ApplicationWindow {
         interval: 60
         repeat: false
         onTriggered: {
-            if (Math.abs(app.width - app._surfaceRestoreWidth) > 0.5)
+            // 只收回自己顶出去的那 1px：期间被用户/系统改过宽度（或刚完成几何
+            // 恢复）就不要覆盖，避免拿旧值把窗口拉回默认宽度。
+            if (Math.abs(app.width - app._surfaceWiggleWidth) <= 0.5)
                 app.width = app._surfaceRestoreWidth;
         }
     }
@@ -909,6 +918,7 @@ ApplicationWindow {
         // 拿桌面上存的几何去覆盖只会和系统打架，也不该恢复"最大化"。
         if (mobile)
             return;
+        surfaceRestoreTimer.stop();
         // Screen.width/height 是屏幕尺寸（矩形，含任务栏占用的部分），不是工作区。
         // 另外它没有 availableGeometry 属性：曾把这里写成 availableGeometry，
         // 拿到 undefined 后整段 onCompleted 抛错，加载遮罩永远撤不掉。
@@ -1522,8 +1532,8 @@ ApplicationWindow {
         ready: app.appReady
         // 大文件在 GUI 线程里排版要几秒，转圈本身也会被堵住，至少把原因写清楚。
         message: app.currentDoc && app.currentDoc.large
-                 ? "正在排版大文件（约 " + app.currentDoc.charCount + " 字符）…"
-                 : "正在准备界面…"
+                 ? Tr.f("正在排版大文件（约 %1 字符）…", app.currentDoc.charCount)
+                 : Tr.t("正在准备界面…")
     }
 
     // 打开文件 / 扫描目录：AppController 先把遮罩亮出来，再去干同步的读文件与排版，
@@ -1557,12 +1567,12 @@ ApplicationWindow {
     AppDialog {
         id: switchMirrorDialog
         objectName: "switchMirrorDialog"
-        title: "GitHub 下载较慢"
-        message: "当前官方下载源连接中断或长时间无响应。要切换到备用下载源下载吗？"
+        title: Tr.t("GitHub 下载较慢")
+        message: Tr.t("当前官方下载源连接中断或长时间无响应。要切换到备用下载源下载吗？")
         buttons: [
-            { text: "稍后", variant: "ghost" },
-            { text: "重试官方源", variant: "sec" },
-            { text: "切换备用源", variant: "pri" }
+            { text: Tr.t("稍后"), variant: "ghost" },
+            { text: Tr.t("重试官方源"), variant: "sec" },
+            { text: Tr.t("切换备用源"), variant: "pri" }
         ]
         onActionTriggered: (index) => {
             switchMirrorDialog.close();
@@ -1629,7 +1639,9 @@ ApplicationWindow {
             const m = UpdateChecker.statusMessage;
             if (UpdateChecker.checking)
                 return;
-            if (m.indexOf("已是最新") >= 0 || m.indexOf("检查更新失败") >= 0) {
+            const lower = m.toLowerCase();
+            if (lower.indexOf(Tr.t("已是最新").toLowerCase()) >= 0
+                    || lower.indexOf(Tr.t("检查更新失败").toLowerCase()) >= 0) {
                 app.manualUpdateCheckPending = false;
                 app.toast(m);
             }
@@ -1660,27 +1672,26 @@ ApplicationWindow {
 
     AppDialog {
         id: unsavedDialog
-        title: "未保存的修改"
+        title: Tr.t("未保存的修改")
         message: app.pendingDoc
-                 ? ("「" + app.pendingDoc.title + "」有尚未保存的内容，是否保存？")
+                 ? Tr.f("「%1」有尚未保存的内容，是否保存？", app.pendingDoc.title)
                  : ""
         buttons: [
-            { text: "保存", variant: "pri" },
-            { text: "不保存", variant: "sec" },
-            { text: "取消", variant: "ghost" }
+            { text: Tr.t("保存"), variant: "pri" },
+            { text: Tr.t("不保存"), variant: "sec" },
+            { text: Tr.t("取消"), variant: "ghost" }
         ]
         onActionTriggered: (index) => app.resolveUnsaved(index)
     }
 
     AppDialog {
         id: rootDriveDialog
-        title: "打开磁盘根目录"
-        message: "「" + app.rootDrivePath + "」可能包含大量文件。"
-                 + "建议选择具体文件夹；也可以仅浏览此层（逐层展开），或继续后台扫描。"
+        title: Tr.t("打开磁盘根目录")
+        message: Tr.f("「%1」可能包含大量文件。建议选择具体文件夹；也可以仅浏览此层（逐层展开），或继续后台扫描。", app.rootDrivePath)
         buttons: [
-            { text: "选择文件夹", variant: "pri" },
-            { text: "仅浏览此层", variant: "sec" },
-            { text: "继续扫描", variant: "ghost" }
+            { text: Tr.t("选择文件夹"), variant: "pri" },
+            { text: Tr.t("仅浏览此层"), variant: "sec" },
+            { text: Tr.t("继续扫描"), variant: "ghost" }
         ]
         onActionTriggered: (index) => {
             rootDriveDialog.close();
@@ -1693,11 +1704,11 @@ ApplicationWindow {
 
     AppDialog {
         id: clearRecentDialog
-        title: "清空历史"
-        message: "将移除全部最近打开记录（不会删除文件）。"
+        title: Tr.t("清空历史")
+        message: Tr.t("将移除全部最近打开记录（不会删除文件）。")
         buttons: [
-            { text: "清空", variant: "pri" },
-            { text: "取消", variant: "sec" }
+            { text: Tr.t("清空"), variant: "pri" },
+            { text: Tr.t("取消"), variant: "sec" }
         ]
         onActionTriggered: (index) => {
             clearRecentDialog.close();
@@ -1709,14 +1720,13 @@ ApplicationWindow {
     AppDialog {
         id: externalDialog
         objectName: "externalDialog"
-        title: "文件已在磁盘上更改"
+        title: Tr.t("文件已在磁盘上更改")
         message: app.externalDoc
-                 ? ("「" + app.externalDoc.title + "」已在磁盘上被其他程序修改。"
-                    + "重新加载会用磁盘上的内容替换当前编辑内容。")
+                 ? Tr.f("「%1」已在磁盘上被其他程序修改。重新加载会用磁盘上的内容替换当前编辑内容。", app.externalDoc.title)
                  : ""
         buttons: [
-            { text: "重新加载", variant: "pri" },
-            { text: "保留当前内容", variant: "sec" }
+            { text: Tr.t("重新加载"), variant: "pri" },
+            { text: Tr.t("保留当前内容"), variant: "sec" }
         ]
         onActionTriggered: (index) => {
             externalDialog.close();
@@ -1729,7 +1739,7 @@ ApplicationWindow {
                     // onSaveFailed 弹出来）；非当前文档没人接，这里补一句提示。
                     const wasCurrent = doc === app.currentDoc;
                     if (!doc.reload() && !wasCurrent)
-                        app.toast("重新加载失败：文件可能正被其他程序占用，请稍后再试");
+                        app.toast(Tr.t("重新加载失败：文件可能正被其他程序占用，请稍后再试"));
                 } else {
                     // 「保留当前内容」：放掉待确认标记（清掉它之后外部再改还会再弹）
                     doc.dismissExternalChange();
@@ -1807,24 +1817,24 @@ ApplicationWindow {
 
     AppFileDialog {
         id: openFileDialog
-        title: "打开 Markdown 文件"
+        title: Tr.t("打开 Markdown 文件")
         fileMode: AppFileDialog.OpenFile
-        nameFilters: ["Markdown (*.md *.markdown *.mdown *.mkd *.mdwn)", "所有文件 (*)"]
+        nameFilters: ["Markdown (*.md *.markdown *.mdown *.mkd *.mdwn)", Tr.t("所有文件 (*)")]
         onAccepted: AppController.openUrl(selectedFile)
     }
 
     AppFolderDialog {
         id: openFolderDialog
-        title: "打开文件夹"
+        title: Tr.t("打开文件夹")
         onAccepted: app.openFolderWithGuard(selectedFolder)
     }
 
     AppFileDialog {
         id: saveFileDialog
-        title: "保存 Markdown 文件"
+        title: Tr.t("保存 Markdown 文件")
         fileMode: AppFileDialog.SaveFile
         defaultSuffix: "md"
-        nameFilters: ["Markdown (*.md)", "所有文件 (*)"]
+        nameFilters: ["Markdown (*.md)", Tr.t("所有文件 (*)")]
         onAccepted: {
             // 另存在工作线程里做，完成后由 FileTaskRunner.saveAsFinished 回来收尾
             //（pendingSaveDoc 要留到那一刻才清，失败 / 取消时还能续问）。
@@ -1838,7 +1848,7 @@ ApplicationWindow {
 
     AppFileDialog {
         id: pdfDialog
-        title: "导出 PDF"
+        title: Tr.t("导出 PDF")
         fileMode: AppFileDialog.SaveFile
         defaultSuffix: "pdf"
         nameFilters: ["PDF (*.pdf)"]
@@ -1850,10 +1860,10 @@ ApplicationWindow {
 
     AppFileDialog {
         id: docxDialog
-        title: "导出 Word 文档"
+        title: Tr.t("导出 Word 文档")
         fileMode: AppFileDialog.SaveFile
         defaultSuffix: "docx"
-        nameFilters: ["Word 文档 (*.docx)"]
+        nameFilters: [Tr.t("Word 文档 (*.docx)")]
         onAccepted: {
             if (app.currentDoc)
                 app.currentDoc.exportDocxAsync(selectedFile);
@@ -1892,19 +1902,19 @@ ApplicationWindow {
                 if (wasPending && app.pendingDoc)
                     unsavedDialog.open();
             } else {
-                app.toast(error !== "" ? "保存失败：" + error : "保存失败");
+                app.toast(error !== "" ? Tr.f("保存失败：%1", error) : Tr.t("保存失败"));
                 if (wasPending && app.pendingDoc)
                     unsavedDialog.open();
             }
         }
         function onExportFinished(kind, ok, canceled, path, error) {
             const isPdf = kind === 1;
-            const name = isPdf ? "PDF" : "Word 文档";
+            const name = isPdf ? "PDF" : Tr.t("Word 文档");
             if (ok) {
-                app.toast("已导出 " + name);
+                app.toast(Tr.f("已导出 %1", name));
             } else if (!canceled) {
-                app.toast(error !== "" ? "导出 " + name + " 失败：" + error
-                                        : "导出 " + name + " 失败");
+                app.toast(error !== "" ? Tr.f("导出 %1 失败：%2", name, error)
+                                        : Tr.f("导出 %1 失败", name));
             }
         }
     }
@@ -2096,7 +2106,7 @@ ApplicationWindow {
         function onSaveFailed(message) {
             // reload() 失败的信息本身已经是完整的一句话（"重新加载失败：…"），
             // 别再套一层"保存失败："。
-            app.toast(message.indexOf("重新加载") === 0 ? message : ("保存失败：" + message));
+            app.toast(message.indexOf(Tr.t("重新加载")) === 0 ? message : Tr.f("保存失败：%1", message));
         }
     }
 
@@ -2240,7 +2250,7 @@ ApplicationWindow {
             anchors.right: parent.right
             anchors.topMargin: 3
             anchors.rightMargin: 38
-            text: "退出"
+            text: Tr.t("退出")
             size: "sm"
             // 强调色底 + 强调色边框：在纯色底、自定义背景图或浅色底上都能一眼看清
             variant: "tint"
@@ -2411,7 +2421,7 @@ ApplicationWindow {
                 app.forceQuit = false;
                 close.accepted = false;
                 app.toast(UpdateChecker.statusMessage !== "" ? UpdateChecker.statusMessage
-                                                             : "无法启动安装程序");
+                                                             : Tr.t("无法启动安装程序"));
             }
         }
     }
@@ -2431,6 +2441,7 @@ ApplicationWindow {
             app.y = 0;
         }
         app.restoreWindowGeometry();
+        app.windowGeometryRestored = true;
         // 首帧的宽度可能已经是手机宽度（onWidthChanged 不会再触发一次），
         // 安全区和"手机默认收起侧栏"在这里补跑一遍。
         Qt.callLater(function () {

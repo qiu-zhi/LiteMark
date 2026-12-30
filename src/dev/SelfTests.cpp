@@ -4011,6 +4011,38 @@ int runMermaidTest()
                      && d.m_nodes.at(5).shape == MermaidDiagram::ShapeCircle;
           });
 
+    addOk("flowchart 同源分支曲线不回折",
+          QString::fromUtf8(R"MD(flowchart TD
+  A[磁盘 Markdown 文件] --> B[Document 读盘解码]
+  B --> C[共享行模型]
+  C --> D[左栏：源码画布]
+  C --> E[右栏：预览画布]
+  D --> F[可见行排版绘制]
+  E --> F
+  F --> G[QImage 帧缓冲贴图]
+)MD"),
+          "flowchart", [](const MermaidDiagram &d) {
+              if (d.m_edges.size() != 7)
+                  return false;
+              int cubicCount = 0;
+              for (const auto &e : d.m_edges) {
+                  // 三次贝塞尔：MoveTo + 3 个数据元素；逐点采样，横向坐标必须落在两端锚点之间
+                  if (e.path.elementCount() != 4)
+                      continue;
+                  ++cubicCount;
+                  const QPainterPath::Element sEl = e.path.elementAt(0);
+                  const QPainterPath::Element tEl = e.path.elementAt(3);
+                  const qreal lo = qMin(sEl.x, tEl.x) - 0.5;
+                  const qreal hi = qMax(sEl.x, tEl.x) + 0.5;
+                  for (int k = 1; k < 32; ++k) {
+                      const qreal x = e.path.pointAtPercent(k / 32.0).x();
+                      if (x < lo || x > hi)
+                          return false;
+                  }
+              }
+              return cubicCount == 7;
+          });
+
     addOk("graph TB 别名",
           QString::fromUtf8("graph TB\n  A --> B"),
           "flowchart", [](const MermaidDiagram &d) {
@@ -7147,6 +7179,12 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
     // 翻页/方向键自检：1.3s 切分栏 + 1.9s 起跑
     if (qEnvironmentVariableIsSet("LITEMARK_PAGEKEY_TEST") && waitMs < 2500)
         waitMs = 2500;
+    // 软换行 ↑↓ 自检：1.3s 切分栏 + 1.9s 起跑
+    if (qEnvironmentVariableIsSet("LITEMARK_WRAP_NAV_TEST") && waitMs < 2800)
+        waitMs = 2800;
+    // 纯预览就地编辑自检：1.4s 切纯预览 + 2.0s 起跑
+    if (qEnvironmentVariableIsSet("LITEMARK_PREVIEW_EDIT_TEST") && waitMs < 2800)
+        waitMs = 2800;
     // 虚拟翻页按钮自检：1.3s 开设置 + 切纯预览，1.9s 起跑
     if (qEnvironmentVariableIsSet("LITEMARK_VPAGE_TEST") && waitMs < 2800)
         waitMs = 2800;
@@ -8700,6 +8738,111 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
                          bodyLine, clickLine, clickOk ? "ok" : "FAIL",
                          sweepBad, qPrintable(sweep),
                          (downOk && clickOk && sweepBad == 0) ? "ok" : "FAIL");
+        });
+    }
+
+    // 软换行段落里的 ↑↓：按视觉行逐段移动，不能一步跳过整条逻辑行。
+    if (qEnvironmentVariableIsSet("LITEMARK_WRAP_NAV_TEST")) {
+        QTimer::singleShot(1300, root, [root] {
+            QObject *editor = root->property("currentEditor").value<QObject *>();
+            if (editor && editor->property("viewMode").toInt() == 2)
+                editor->setProperty("viewMode", 1);
+        });
+        QTimer::singleShot(1900, root, [root] {
+            auto *win = qobject_cast<QQuickWindow *>(root);
+            QObject *editor = root->property("currentEditor").value<QObject *>();
+            QObject *st = editor ? editor->property("state").value<QObject *>() : nullptr;
+            QObject *lv = editor ? editor->findChild<QObject *>(QStringLiteral("leftList"))
+                                 : nullptr;
+            QObject *canvas = lv ? lv->findChild<QObject *>(QStringLiteral("canvas"))
+                                 : nullptr;
+            if (!win || !st || !canvas) {
+                std::fprintf(stderr, "wrap-nav: missing objects\n");
+                return;
+            }
+            auto sendKey = [win](int key, Qt::KeyboardModifiers mods) {
+                QKeyEvent press(QEvent::KeyPress, key, mods);
+                QCoreApplication::sendEvent(win, &press);
+                QKeyEvent release(QEvent::KeyRelease, key, mods);
+                QCoreApplication::sendEvent(win, &release);
+            };
+            QMetaObject::invokeMethod(st, "moveTo", Q_ARG(QVariant, 0), Q_ARG(QVariant, 0));
+            st->setProperty("editorHasFocus", true);
+            const int l0 = st->property("cursorLine").toInt();
+            const int p0 = st->property("cursorOffset").toInt();
+            sendKey(Qt::Key_Down, Qt::NoModifier);
+            const int l1 = st->property("cursorLine").toInt();
+            const int p1 = st->property("cursorOffset").toInt();
+            qreal y1 = 0, y2 = 0;
+            QMetaObject::invokeMethod(canvas, "caretYInLine", Q_RETURN_ARG(qreal, y1),
+                                      Q_ARG(int, l1), Q_ARG(int, p1));
+            sendKey(Qt::Key_Down, Qt::NoModifier);
+            const int l2 = st->property("cursorLine").toInt();
+            const int p2 = st->property("cursorOffset").toInt();
+            QMetaObject::invokeMethod(canvas, "caretYInLine", Q_RETURN_ARG(qreal, y2),
+                                      Q_ARG(int, l2), Q_ARG(int, p2));
+            sendKey(Qt::Key_Up, Qt::NoModifier);
+            const int l3 = st->property("cursorLine").toInt();
+            const int p3 = st->property("cursorOffset").toInt();
+            qreal y3 = 0;
+            QMetaObject::invokeMethod(canvas, "caretYInLine", Q_RETURN_ARG(qreal, y3),
+                                      Q_ARG(int, l3), Q_ARG(int, p3));
+            const bool ok = l0 == 0 && p0 == 0 && l1 == 0 && p1 > 0 && y1 > 1.0
+                            && l2 == 0 && p2 > p1 && y2 > y1 + 2.0
+                            && l3 == 0 && p3 == p1 && qAbs(y3 - y1) < 2.0;
+            std::fprintf(stderr,
+                         "wrap-nav: (%d,%d) -> (%d,%d y=%.1f) -> (%d,%d y=%.1f) -> (%d,%d y=%.1f) %s\n",
+                         l0, p0, l1, p1, y1, l2, p2, y2, l3, p3, y3, ok ? "ok" : "FAIL");
+        });
+    }
+
+    // 纯预览就地编辑：开启「允许编辑」后，打开编辑层、回写源码行并退出。
+    if (qEnvironmentVariableIsSet("LITEMARK_PREVIEW_EDIT_TEST")) {
+        QTimer::singleShot(1400, root, [root] {
+            QObject *editor = root->property("currentEditor").value<QObject *>();
+            if (editor && editor->property("viewMode").toInt() != 2)
+                editor->setProperty("viewMode", 2);
+        });
+        QTimer::singleShot(2000, root, [root] {
+            QObject *editor = root->property("currentEditor").value<QObject *>();
+            QObject *st = editor ? editor->property("state").value<QObject *>() : nullptr;
+            QObject *model = st ? st->property("doc").value<QObject *>() : nullptr;
+            QObject *right = editor ? editor->findChild<QObject *>(QStringLiteral("rightList"))
+                                    : nullptr;
+            QObject *paint = right ? right->findChild<QObject *>(QStringLiteral("paintItem"))
+                                   : nullptr;
+            QObject *edit = right ? right->findChild<QObject *>(QStringLiteral("previewInlineEditor"))
+                                  : nullptr;
+            if (!st || !model || !right || !paint || !edit) {
+                std::fprintf(stderr, "preview-edit: missing objects\n");
+                return;
+            }
+            QString md;
+            QMetaObject::invokeMethod(paint, "richHtmlToMarkdown", Q_RETURN_ARG(QString, md),
+                    Q_ARG(QString, QStringLiteral("<b>粗</b> 普通 <i>斜</i> <code>c</code> "
+                                                  "<a href=\"https://x.com\">链</a>")),
+                    Q_ARG(int, 400));
+            const bool convOk = md == QStringLiteral("**粗** 普通 *斜* `c` [链](https://x.com)");
+            QVariant opened;
+            QMetaObject::invokeMethod(right, "startPreviewEdit", Q_RETURN_ARG(QVariant, opened),
+                                      Q_ARG(QVariant, 0), Q_ARG(QVariant, 0));
+            const bool openedOk = opened.toBool() && edit->property("visible").toBool()
+                                  && paint->property("editingLine").toInt() == 0;
+            edit->setProperty("text", QStringLiteral("<b>改</b> 内容"));
+            QCoreApplication::processEvents();
+            QString line0;
+            QMetaObject::invokeMethod(model, "lineText", Q_RETURN_ARG(QString, line0),
+                                      Q_ARG(int, 0));
+            const bool writeOk = line0 == QStringLiteral("**改** 内容");
+            QMetaObject::invokeMethod(right, "finishPreviewEdit");
+            const bool closedOk = !edit->property("visible").toBool()
+                                  && paint->property("editingLine").toInt() == -1;
+            std::fprintf(stderr,
+                         "preview-edit: conv=%d [%s] open=%d write=%d [%s] close=%d %s\n",
+                         convOk ? 1 : 0, qPrintable(md),
+                         openedOk ? 1 : 0,
+                         writeOk ? 1 : 0, qPrintable(line0), closedOk ? 1 : 0,
+                         (convOk && openedOk && writeOk && closedOk) ? "ok" : "FAIL");
         });
     }
 
@@ -13678,9 +13821,9 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
                 const bool siOn = si2 && settings->previewShowImages();
                 check(QStringLiteral("显示图片"), siOff && siOn);
 
-                QObject *pmToggle = toggleOf(QStringLiteral("预览即精简模式"));
-                check(QStringLiteral("预览即精简模式入口"),
-                      visibleOf(QStringLiteral("预览即精简模式")) && pmToggle);
+                QObject *pmToggle = toggleOf(QStringLiteral("精简模式"));
+                check(QStringLiteral("精简模式入口"),
+                      visibleOf(QStringLiteral("精简模式")) && pmToggle);
             }
 
             // --- 行为 ---
@@ -13882,7 +14025,7 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
         steps->append([root, settings, check] {
             QCoreApplication::processEvents();
             QObject *sheet = root->findChild<QObject *>(QStringLiteral("settingsSheet"));
-            QObject *pmRow = findSettingRow(sheet, QStringLiteral("预览即精简模式"));
+            QObject *pmRow = findSettingRow(sheet, QStringLiteral("精简模式"));
             QObject *pm = findRowControl(pmRow, "toggled", "checked");
             const bool rowVisible = pmRow && pmRow->property("visible").toBool();
             settings->setViewMode(0);

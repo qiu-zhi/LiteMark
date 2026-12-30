@@ -474,6 +474,7 @@ Item {
             fastScroll: leftList.dragging || rightList.dragging
             modelRef: root.doc
             editorState: editorState
+            inlineEditEnabled: AppSettings.previewAllowEdit && !root.showLeft
             bgColor: Tokens.through ? "transparent" : Tokens.paper
             // 右栏永远是窗口最右侧（分栏 / 纯预览 / 阅读）：滚动条贴边会被右侧
             // 5px 拉伸热区吃掉（点滑块变成拉窗口），桌面端一律让出 16px 通道。

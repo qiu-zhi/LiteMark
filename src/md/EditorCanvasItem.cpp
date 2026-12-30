@@ -739,6 +739,67 @@ int EditorCanvasItem::offsetAt(int line, qreal x, qreal yInLine, bool nearest) c
     return offsetInLine(line, x, yInLine, nearest, nullptr);
 }
 
+QVariantMap EditorCanvasItem::verticalMoveTarget(int line, int offset, int dir) const
+{
+    QVariantMap result;
+    result.insert(QStringLiteral("line"), -1);
+    result.insert(QStringLiteral("offset"), 0);
+    if (!m_model || m_model->count() <= 0 || (dir != -1 && dir != 1))
+        return result;
+    const int n = m_model->count();
+    if (line < 0 || line >= n)
+        return result;
+    auto makeResult = [](int l, int off) {
+        QVariantMap m;
+        m.insert(QStringLiteral("line"), l);
+        m.insert(QStringLiteral("offset"), qMax(0, off));
+        return m;
+    };
+
+    const LineLayout &ll = layout(line);
+    QTextLayout *lay = ll.doc ? ll.doc->begin().layout() : nullptr;
+    qreal curX = 0;
+    int curVisual = 0;
+    const int visualCount = lay ? lay->lineCount() : 0;
+    if (lay && visualCount > 0) {
+        const int pos = qBound(0, offset, qMax(0, ll.doc->characterCount() - 1));
+        const QTextLine cur = visualLineForPos(lay, pos, &curX, textHintVisual(line, pos));
+        curVisual = qMax(0, cur.lineNumber());
+        const int targetVisual = curVisual + dir;
+        if (targetVisual >= 0 && targetVisual < visualCount) {
+            const QTextLine tl = lay->lineAt(targetVisual);
+            const int off = tl.xToCursor(curX, QTextLine::CursorBetweenCharacters);
+            // 落在软换行接缝时必须记住"光标画在哪一段"：上行行尾 == 下行行首是同一个
+            // offset，没有 hint 会默认画回上一段末尾，按 ↓ 光标看起来根本没动。
+            m_hitLine = line;
+            m_hitOffset = off;
+            m_hitVisual = targetVisual;
+            return makeResult(line, off);
+        }
+    }
+
+    // 已到本行（逻辑行）的第一 / 最后一段视觉行：跨到相邻的可见行。
+    int target = line + dir;
+    while (target >= 0 && target < n && layout(target).height <= 0)
+        target += dir;
+    if (target < 0 || target >= n)
+        return result;
+    const LineLayout &tll = layout(target);
+    QTextLayout *tlay = tll.doc ? tll.doc->begin().layout() : nullptr;
+    int off = 0;
+    int targetVisual = 0;
+    if (tlay && tlay->lineCount() > 0) {
+        // 向上落到上一行最后一段视觉行，向下落到下一行第一段；尽量保持横坐标。
+        targetVisual = dir < 0 ? tlay->lineCount() - 1 : 0;
+        const QTextLine tl = tlay->lineAt(targetVisual);
+        off = tl.xToCursor(curX, QTextLine::CursorBetweenCharacters);
+    }
+    m_hitLine = target;
+    m_hitOffset = off;
+    m_hitVisual = targetVisual;
+    return makeResult(target, off);
+}
+
 EditorCanvasItem::Hit EditorCanvasItem::hitAtImpl(qreal x, qreal y, bool nearest) const
 {
     Hit h;

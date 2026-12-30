@@ -1,5 +1,7 @@
 #include "MermaidDiagram.h"
 
+#include "app/I18n.h"
+
 #include <QDate>
 #include <QFont>
 #include <QFontMetricsF>
@@ -864,41 +866,50 @@ void layoutGraph(std::shared_ptr<MermaidDiagram> &out, QVector<GNode> &nodes, QV
             spreadAnchors(it.value(), false);
     }
 
-    // 同源扇形发散 / 同目标扇形收敛：同一判定节点分出多条相邻层曲线时，从同一个出口锚点出发，
-    // 按各自目标方位给不同的起始控制点方向（扇形放射状散开），避免三条线平行挤在一起。
+    // 同源扇形发散：同一节点分出多条相邻层曲线时，起始控制点按各自目标方位散开，
+    // 避免多条线平行挤在一起。每条边必须用各自的起点 ri.s 计算：矩形/圆角框的多条出边
+    // 锚点本就沿框边错开，若统一拿组内第一条边的起点算，后面的边会先朝反方向拐再折回，
+    // 连出多余的 S 形扭动（菱形顶点的多条出边锚点相同，仍会自然呈扇形散开）。
     {
-        QHash<int, QVector<int>> outGroups, inGroups;
+        QHash<int, QVector<int>> outGroups;
         for (int ei = 0; ei < edges.size(); ++ei) {
             if (edges[ei].back || edges[ei].from == edges[ei].to || !routes[ei].cubic
                 || routes[ei].sameRankDirect || routes[ei].isErRoute)
                 continue;
             outGroups[routes[ei].fromNode].append(ei);
-            inGroups[routes[ei].toNode].append(ei);
         }
         for (auto it = outGroups.begin(); it != outGroups.end(); ++it) {
             const QVector<int> &list = it.value();
             if (list.size() < 2)
                 continue;
-            const QPointF s0 = routes[list.first()].s;
-            const QPointF outAx = routes[list.first()].outDir;
+            const QPointF outAx = normalized(routes[list.first()].outDir);
             // 按目标在主轴法向上的投影排序：保证扇形展开顺序与目标左右顺序严格一致，不交叉
             const QPointF perpDir = isLR ? QPointF(0, 1) : QPointF(1, 0);
             QVector<int> sorted = list;
             std::sort(sorted.begin(), sorted.end(), [&](int a, int b) {
-                const QPointF da = routes[a].t - s0, db = routes[b].t - s0;
+                const QPointF da = routes[a].t - routes[a].s, db = routes[b].t - routes[b].s;
                 return (da.x() * perpDir.x() + da.y() * perpDir.y()) < (db.x() * perpDir.x() + db.y() * perpDir.y());
             });
             for (int k = 0; k < sorted.size(); ++k) {
                 RouteInfo &ri = routes[sorted.at(k)];
-                // 起始方向 = 朝向各自目标的连线方向为主（70%）+ 主轴方向为辅（30%），三者一出口就朝各自目标散开
-                const QPointF toT = normalized(ri.t - s0);
+                const QPointF delta = ri.t - ri.s;
+                const qreal dS = qSqrt(delta.x() * delta.x() + delta.y() * delta.y());
+                const QPointF toT = dS > 0.01 ? delta / dS : outAx;
+                // 起始方向 = 朝向各自目标为主（70%）+ 主轴方向为辅（30%），一出口就朝各自目标散开
                 QPointF dir1 = normalized(outAx * 0.3 + toT * 1.0);
                 if (dir1.manhattanLength() < 0.1)
                     dir1 = outAx;
-                const qreal dS = qSqrt((ri.t - s0).x() * (ri.t - s0).x() + (ri.t - s0).y() * (ri.t - s0).y());
-                ri.cp1 = s0 + dir1 * qMax<qreal>(22.0, dS * 0.42);
-                // 末端严格沿主轴法线进框（箭头垂直入框，不斜擦）
-                const qreal dApproach = qMax<qreal>(16.0, (ri.t - ri.cp1).manhattanLength() * 0.4);
+                qreal lead = qMax<qreal>(22.0, dS * 0.42);
+                // 控制点沿主轴最多推进到目标框的一半，避免横向跨度大时冲过目标再折回
+                const qreal along = delta.x() * outAx.x() + delta.y() * outAx.y();
+                const qreal dirAlong = dir1.x() * outAx.x() + dir1.y() * outAx.y();
+                if (along > 1.0 && dirAlong > 0.01)
+                    lead = qMin<qreal>(lead, along * 0.45 / dirAlong);
+                ri.cp1 = ri.s + dir1 * lead;
+                // 末端严格沿主轴法线进框（箭头垂直入框，不斜擦）；控制点不超过目标框，避免末端回折
+                qreal dApproach = qMax<qreal>(16.0, (ri.t - ri.cp1).manhattanLength() * 0.4);
+                if (along > 1.0)
+                    dApproach = qMin<qreal>(dApproach, qMax<qreal>(0.0, along - lead * dirAlong));
                 ri.cp2 = ri.t - outAx * dApproach;
                 ri.inDir = outAx;
             }
@@ -1703,7 +1714,7 @@ std::shared_ptr<MermaidDiagram> buildFlowchart(const QStringList &lines, const Q
     for (int i = 1; i < lines.size(); ++i)
         fp.parseLine(lines.at(i));
     if (fp.nodes.isEmpty()) {
-        *error = QStringLiteral("流程图里没有找到节点");
+        *error = I18n::translate(QStringLiteral("流程图里没有找到节点"));
         return nullptr;
     }
 
@@ -1907,7 +1918,7 @@ std::shared_ptr<MermaidDiagram> buildSequence(const QStringList &lines, const QS
     }
 
     if (parts.isEmpty()) {
-        *error = QStringLiteral("时序图里没有找到参与者");
+        *error = I18n::translate(QStringLiteral("时序图里没有找到参与者"));
         return nullptr;
     }
 
@@ -2268,7 +2279,7 @@ std::shared_ptr<MermaidDiagram> buildClass(const QStringList &lines, const QStri
     }
 
     if (cnodes.isEmpty()) {
-        *error = QStringLiteral("类图里没有找到类");
+        *error = I18n::translate(QStringLiteral("类图里没有找到类"));
         return nullptr;
     }
 
@@ -2428,7 +2439,7 @@ std::shared_ptr<MermaidDiagram> buildState(const QStringList &lines, const QStri
     }
 
     if (snodes.isEmpty()) {
-        *error = QStringLiteral("状态图里没有找到状态");
+        *error = I18n::translate(QStringLiteral("状态图里没有找到状态"));
         return nullptr;
     }
 
@@ -2625,7 +2636,7 @@ std::shared_ptr<MermaidDiagram> buildEr(const QStringList &lines, const QString 
     }
 
     if (ents.isEmpty()) {
-        *error = QStringLiteral("ER 图里没有找到实体");
+        *error = I18n::translate(QStringLiteral("ER 图里没有找到实体"));
         return nullptr;
     }
 
@@ -2692,7 +2703,7 @@ std::shared_ptr<MermaidDiagram> buildPie(const QStringList &lines, const QString
         items.append(qMakePair(name, val));
     }
     if (items.isEmpty()) {
-        *error = QStringLiteral("饼图里没有有效数据");
+        *error = I18n::translate(QStringLiteral("饼图里没有有效数据"));
         return nullptr;
     }
     qreal total = 0;
@@ -2904,7 +2915,7 @@ std::shared_ptr<MermaidDiagram> buildGantt(const QStringList &lines, const QStri
         if (t.start.isValid())
             valid.append(t);
     if (valid.isEmpty()) {
-        *error = QStringLiteral("甘特图里没有找到有效任务");
+        *error = I18n::translate(QStringLiteral("甘特图里没有找到有效任务"));
         return nullptr;
     }
     tasks = valid;
@@ -2983,7 +2994,7 @@ std::shared_ptr<MermaidDiagram> buildGantt(const QStringList &lines, const QStri
                 if (s.index == t.section)
                     sname = s.name;
             if (sname.isEmpty())
-                sname = QStringLiteral("任务");
+                sname = I18n::translate(QStringLiteral("任务"));
             MermaidDiagram::TextDraw td;
             td.rect = QRectF(pad, y, labelW + 20 + chartW, lh + 4);
             td.text = sname;
@@ -3125,7 +3136,7 @@ std::shared_ptr<MermaidDiagram> buildMindmap(const QStringList &lines, const QSt
         stackIndent.append(indent);
     }
     if (nodes.isEmpty()) {
-        *error = QStringLiteral("思维导图里没有找到节点");
+        *error = I18n::translate(QStringLiteral("思维导图里没有找到节点"));
         return nullptr;
     }
 
@@ -3270,7 +3281,7 @@ std::shared_ptr<MermaidDiagram> buildTimeline(const QStringList &lines, const QS
     for (const Section &s : sections)
         totalPeriods += s.periods.size();
     if (totalPeriods == 0) {
-        *error = QStringLiteral("时间轴里没有找到时期");
+        *error = I18n::translate(QStringLiteral("时间轴里没有找到时期"));
         return nullptr;
     }
 
@@ -3438,7 +3449,7 @@ std::shared_ptr<MermaidDiagram> buildJourney(const QStringList &lines, const QSt
     for (const Stage &st : stages)
         count += st.tasks.size();
     if (count == 0) {
-        *error = QStringLiteral("用户旅程图里没有找到任务");
+        *error = I18n::translate(QStringLiteral("用户旅程图里没有找到任务"));
         return nullptr;
     }
 
@@ -3669,7 +3680,7 @@ std::shared_ptr<MermaidDiagram> buildGitGraph(const QStringList &lines, const QS
         }
     }
     if (commits.isEmpty()) {
-        *error = QStringLiteral("gitGraph 里没有找到提交");
+        *error = I18n::translate(QStringLiteral("gitGraph 里没有找到提交"));
         return nullptr;
     }
     auto out = std::make_shared<MermaidDiagram>();
@@ -3820,7 +3831,7 @@ std::shared_ptr<MermaidDiagram> buildQuadrantChart(const QStringList &lines, con
         }
     }
     if (!sawChartKeyword && points.isEmpty()) {
-        *error = QStringLiteral("象限图里没有找到有效内容");
+        *error = I18n::translate(QStringLiteral("象限图里没有找到有效内容"));
         return nullptr;
     }
     auto out = std::make_shared<MermaidDiagram>();
@@ -4044,7 +4055,7 @@ std::shared_ptr<MermaidDiagram> buildRequirement(const QStringList &lines, const
         }
     }
     if (nodes.isEmpty()) {
-        *error = QStringLiteral("需求图里没有找到需求或元素");
+        *error = I18n::translate(QStringLiteral("需求图里没有找到需求或元素"));
         return nullptr;
     }
     for (GNode &gn : nodes)
@@ -4127,7 +4138,7 @@ std::shared_ptr<MermaidDiagram> buildSankey(const QStringList &lines, const QStr
         links.append(l);
     }
     if (links.isEmpty()) {
-        *error = QStringLiteral("桑基图里没有找到有效的流量数据");
+        *error = I18n::translate(QStringLiteral("桑基图里没有找到有效的流量数据"));
         return nullptr;
     }
     const int n = int(names.size());
@@ -4324,7 +4335,7 @@ std::shared_ptr<MermaidDiagram> buildXyChart(const QStringList &lines, const QSt
             series.append(s);
     }
     if (series.isEmpty()) {
-        *error = QStringLiteral("xy 图表里没有找到数据");
+        *error = I18n::translate(QStringLiteral("xy 图表里没有找到数据"));
         return nullptr;
     }
     int nCat = cats.size();
@@ -4526,7 +4537,7 @@ std::shared_ptr<const MermaidDiagram> MermaidDiagram::build(const QString &sourc
     while (first < lines.size() && lines.at(first).trimmed().isEmpty())
         ++first;
     if (first >= lines.size()) {
-        *err = QStringLiteral("空的 mermaid 代码块");
+        *err = I18n::translate(QStringLiteral("空的 mermaid 代码块"));
         return nullptr;
     }
     if (lines.at(first).trimmed() == QLatin1String("---")) {
@@ -4544,7 +4555,7 @@ std::shared_ptr<const MermaidDiagram> MermaidDiagram::build(const QString &sourc
                                     || lines.at(first).trimmed().startsWith(QLatin1String("%%"))))
         ++first;
     if (first >= lines.size()) {
-        *err = QStringLiteral("空的 mermaid 代码块");
+        *err = I18n::translate(QStringLiteral("空的 mermaid 代码块"));
         return nullptr;
     }
 
@@ -4587,7 +4598,7 @@ std::shared_ptr<const MermaidDiagram> MermaidDiagram::build(const QString &sourc
     if (kw == QLatin1String("xychart-beta") || kw == QLatin1String("xychart"))
         return buildXyChart(body, fontFamily, pixelSize, maxWidth, err);
 
-    *err = QStringLiteral("暂不支持该图表类型：%1").arg(kw.isEmpty() ? QStringLiteral("(未知)") : kw);
+    *err = I18n::translate(QStringLiteral("暂不支持该图表类型：%1")).arg(kw.isEmpty() ? I18n::translate(QStringLiteral("(未知)")) : kw);
     return nullptr;
 }
 

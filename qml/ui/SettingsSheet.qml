@@ -5,7 +5,7 @@ SideSheet {
     id: sheet
     objectName: "settingsSheet"
 
-    title: "设置"
+    title: Tr.t("设置")
     icon: "gear"
     sheetWidth: 388
     dim: true
@@ -87,11 +87,11 @@ SideSheet {
 
     // 主页面预设：无 + 5 个固定底色 + 自定义。
     readonly property var bgPresets: [
-        { k: "auto",     n: "无",   c: "" },
-        { k: "white",    n: "素白", c: "#FFFFFF" },
-        { k: "cream",    n: "宣纸", c: "#F4EEE1" },
-        { k: "celadon",  n: "青瓷", c: "#DDE8E0" },
-        { k: "graphite", n: "石墨", c: "#141416" }
+        { k: "auto",     n: Tr.t("无"),   c: "" },
+        { k: "white",    n: Tr.t("素白"), c: "#FFFFFF" },
+        { k: "cream",    n: Tr.t("宣纸"), c: "#F4EEE1" },
+        { k: "celadon",  n: Tr.t("青瓷"), c: "#DDE8E0" },
+        { k: "graphite", n: Tr.t("石墨"), c: "#141416" }
     ]
 
     function isCustomBg() {
@@ -176,7 +176,7 @@ SideSheet {
     ColorPicker {
         id: accentPicker
         objectName: "accentPicker"
-        heading: "强调色"
+        heading: Tr.t("强调色")
         showFollowTheme: false
         onPreviewed: (c) => AppSettings.accent = c.toString().toUpperCase()
         onPicked: (c) => AppSettings.accent = c.toString().toUpperCase()
@@ -209,7 +209,7 @@ SideSheet {
             Panel {
                 width: parent.width - 28
                 x: 14
-                title: "外观"
+                title: Tr.t("外观")
                 icon: "sun"
 
                 // Android：按真实路径浏览共享存储需要"所有文件访问权限"。
@@ -217,10 +217,10 @@ SideSheet {
                 RowItem {
                     first: true
                     visible: AppController.mobile
-                    title: "文件访问权限"
+                    title: Tr.t("文件访问权限")
 
                     Btn {
-                        text: AppController.hasStorageAccess() ? "重新授权" : "去授权"
+                        text: AppController.hasStorageAccess() ? Tr.t("重新授权") : Tr.t("去授权")
                         size: "sm"
                         variant: "ghost"
                         onClicked: AppController.requestStorageAccess()
@@ -229,7 +229,7 @@ SideSheet {
 
                 RowItem {
                     first: !AppController.mobile
-                    title: "强调色"
+                    title: Tr.t("强调色")
 
                     Row {
                         spacing: 6
@@ -268,7 +268,7 @@ SideSheet {
                     // 默认 bgKind 为空字符串（""）时界面本来就是纯色背景，「类型」分段显示「纯色」，
                     // 这里必须与分段当前项同步：只要当前是纯色类型就显示调色组，无需先点一下。
                     visible: AppSettings.bgKind === "color" || AppSettings.bgKind === ""
-                    title: "主页面"
+                    title: Tr.t("主页面")
 
                     BgSwatches {
                         objectName: "bgSwatches"
@@ -282,12 +282,12 @@ SideSheet {
 
                 // ---- 背景：类型 / 图片 / 粒子 / 遮罩，全部并入「外观」 ----
                 RowItem {
-                    title: "类型"
+                    title: Tr.t("类型")
 
                     Seg {
                         // 墨水屏只保留纯色 / 静态图片，粒子选项直接不出现。
-                        items: AppSettings.einkMode ? ["纯色", "图片"]
-                                                    : ["纯色", "图片", "粒子"]
+                        items: AppSettings.einkMode ? [Tr.t("纯色"), Tr.t("图片")]
+                                                    : [Tr.t("纯色"), Tr.t("图片"), Tr.t("粒子")]
                         currentIndex: {
                             const k = AppSettings.bgKind;
                             if (k === "image" || k === "gif") return 1;
@@ -321,7 +321,7 @@ SideSheet {
                 // 粒子风格：4 个互斥效果，2 列 × 2 行，整体靠右。
                 RowItem {
                     visible: AppSettings.bgKind === "particles"
-                    title: "粒子效果"
+                    title: Tr.t("粒子效果")
 
                     Grid {
                         columns: 2
@@ -329,10 +329,10 @@ SideSheet {
 
                         Repeater {
                             model: [
-                                { key: "constellation", label: "星座连线" },
-                                { key: "meteorDust", label: "流星尘场" },
-                                { key: "starfield", label: "星空流星" },
-                                { key: "seasonRain", label: "雨滴飘落" }
+                                { key: "constellation", label: Tr.t("星座连线") },
+                                { key: "meteorDust", label: Tr.t("流星尘场") },
+                                { key: "starfield", label: Tr.t("星空流星") },
+                                { key: "seasonRain", label: Tr.t("雨滴飘落") }
                             ]
 
                             delegate: Chip {
@@ -349,10 +349,10 @@ SideSheet {
                 // 背景图库（横向胶片带 + 固定「添加」格）。
                 RowItem {
                     visible: AppSettings.bgKind === "image" || AppSettings.bgKind === "gif"
-                    title: "背景图"
+                    title: Tr.t("背景图")
 
                     Btn {
-                        text: "添加图片"
+                        text: Tr.t("添加图片")
                         size: "sm"
                         variant: "tint"
                         icon: "plus"
@@ -403,7 +403,7 @@ SideSheet {
                                 }
                                 Text {
                                     anchors.horizontalCenter: parent.horizontalCenter
-                                    text: "添加"
+                                    text: Tr.t("添加")
                                     font.family: Tokens.uiFont
                                     font.pixelSize: 10
                                     color: Tokens.ink3
@@ -519,7 +519,7 @@ SideSheet {
                                 visible: AppSettings.bgHistory.length === 0
                                 anchors.centerIn: parent
                                 width: parent.width - 12
-                                text: "还没有背景图"
+                                text: Tr.t("还没有背景图")
                                 horizontalAlignment: Text.AlignHCenter
                                 font.family: Tokens.uiFont
                                 font.pixelSize: 11
@@ -534,10 +534,10 @@ SideSheet {
                 RowItem {
                     visible: AppSettings.bgKind !== "" && AppSettings.bgKind !== "color"
                              && AppSettings.bgKind !== "particles"
-                    title: "遮罩"
+                    title: Tr.t("遮罩")
 
                     Seg {
-                        items: ["深色", "浅色"]
+                        items: [Tr.t("深色"), Tr.t("浅色")]
                         currentIndex: AppSettings.bgMask === "light" ? 1 : 0
                         onActivated: (i) => AppSettings.bgMask = i === 1 ? "light" : "dark"
                     }
@@ -546,7 +546,7 @@ SideSheet {
                 SliderRow {
                     visible: AppSettings.bgKind !== "" && AppSettings.bgKind !== "color"
                              && AppSettings.bgKind !== "particles"
-                    title: "遮罩浓度"
+                    title: Tr.t("遮罩浓度")
                     value: AppSettings.bgMaskOpacity + "%"
                     from: 0
                     to: 100
@@ -558,7 +558,7 @@ SideSheet {
                 SliderRow {
                     visible: AppSettings.bgKind !== "" && AppSettings.bgKind !== "color"
                              && AppSettings.bgKind !== "particles"
-                    title: "正文区加压"
+                    title: Tr.t("正文区加压")
                     value: AppSettings.bgContentOpacity + "%"
                     from: 0
                     to: 60
@@ -574,7 +574,7 @@ SideSheet {
                 SliderRow {
                     // 墨水屏 / 移动端没有"窗口透出桌面"这回事。
                     visible: !AppSettings.einkMode && !Tokens.mobile
-                    title: "背景透明度"
+                    title: Tr.t("背景透明度")
                     value: AppSettings.bgOpacity + "%"
                     from: 20
                     to: 100
@@ -588,12 +588,12 @@ SideSheet {
             Panel {
                 width: parent.width - 28
                 x: 14
-                title: "墨水屏"
+                title: Tr.t("墨水屏")
                 icon: "monitor"
 
                 RowItem {
                     first: true
-                    title: "墨水屏模式"
+                    title: Tr.t("墨水屏模式")
 
                     Toggle {
                         checked: AppSettings.einkMode
@@ -604,7 +604,7 @@ SideSheet {
                 // 虚拟翻页按钮：打开后在编辑 / 分栏 / 预览模式都会显示，不再只限纯预览。
                 // 墨水屏上滚动翻页整屏重刷太卡，点按直接按屏翻（与物理翻页键同一路径）。
                 RowItem {
-                    title: "虚拟翻页按钮"
+                    title: Tr.t("虚拟翻页按钮")
 
                     Toggle {
                         checked: AppSettings.virtualPageButtons
@@ -616,17 +616,17 @@ SideSheet {
             Panel {
                 width: parent.width - 28
                 x: 14
-                title: "字体"
+                title: Tr.t("字体")
                 icon: "type"
 
                 RowItem {
                     first: true
-                    title: "正文字体"
+                    title: Tr.t("正文字体")
 
                     Btn {
                         // 族名可能很长，截一下别把行撑爆；完整名在字体选择器里能看到
                         readonly property string label:
-                            AppSettings.textFontFamily === "" ? "系统默认"
+                            AppSettings.textFontFamily === "" ? Tr.t("系统默认")
                                                               : AppSettings.textFontFamily
                         text: label.length > 18 ? label.slice(0, 17) + "…" : label
                         size: "sm"
@@ -635,7 +635,7 @@ SideSheet {
                         onClicked: fontPicker.openFor(AppSettings.textFontFamily)
                     }
                     Btn {
-                        text: "导入"
+                        text: Tr.t("导入")
                         size: "sm"
                         variant: "ghost"
                         onClicked: fontImport.open()
@@ -645,7 +645,7 @@ SideSheet {
                 // 字号仍分编辑 / 预览两处：同一套字体，两边合适的字号并不一样；
                 // 两处滑杆的范围保持一致：6~40 px（与 AppSettings 的钳制范围一致）。
                 SliderRow {
-                    title: "编辑器字号"
+                    title: Tr.t("编辑器字号")
                     value: AppSettings.editorFontPixelSize + " px"
                     // 下限放到 6：墨水屏设备的逻辑密度常常偏高（10.65" 只有 600~800dp 宽），
                     // 10px 在那边相当于小标题大小，"调到最小还是很大"（用户 2026-12-10 报）。
@@ -657,7 +657,7 @@ SideSheet {
                 }
 
                 SliderRow {
-                    title: "预览字号"
+                    title: Tr.t("预览字号")
                     value: AppSettings.previewFontPixelSize + " px"
                     from: 6
                     to: 40
@@ -670,15 +670,15 @@ SideSheet {
             Panel {
                 width: parent.width - 28
                 x: 14
-                title: "页面排版"
+                title: Tr.t("页面排版")
                 icon: "layout"
 
                 // 编辑区与预览区共用同一组排版参数：行距、左右页边距、上下留白。
                 // （属性名仍是历史遗留的 preview*，但实际两边都生效。）
                 SliderRow {
                     first: true
-                    title: "行距"
-                    value: (AppSettings.previewLineSpacing / 100).toFixed(2) + " 倍"
+                    title: Tr.t("行距")
+                    value: Tr.f("%1 倍", (AppSettings.previewLineSpacing / 100).toFixed(2))
                     from: 100
                     to: 240
                     step: 5
@@ -687,10 +687,10 @@ SideSheet {
                 }
 
                 SliderRow {
-                    title: "左右页边距"
+                    title: Tr.t("左右页边距")
                     // 0 = 自动（编辑 / 预览各自按面板宽度计算；固定值两边同时生效）
                     value: AppSettings.previewSideMargin > 0
-                           ? AppSettings.previewSideMargin + " px" : "自动"
+                           ? AppSettings.previewSideMargin + " px" : Tr.t("自动")
                     from: 0
                     to: 160
                     step: 2
@@ -699,7 +699,7 @@ SideSheet {
                 }
 
                 SliderRow {
-                    title: "顶部留白"
+                    title: Tr.t("顶部留白")
                     value: AppSettings.pagePadTop + " px"
                     from: 0
                     to: 120
@@ -709,7 +709,7 @@ SideSheet {
                 }
 
                 SliderRow {
-                    title: "底部留白"
+                    title: Tr.t("底部留白")
                     value: AppSettings.pagePadBottom + " px"
                     from: 0
                     to: 200
@@ -722,7 +722,7 @@ SideSheet {
             Panel {
                 width: parent.width - 28
                 x: 14
-                title: "编辑器"
+                title: Tr.t("编辑器")
                 icon: "pen"
 
                 // "自动换行"没有开关了：新版编辑器按行虚拟化，一行必须折在自己的
@@ -732,7 +732,7 @@ SideSheet {
                 RowItem {
                     first: true
 
-                    title: "显示行号"
+                    title: Tr.t("显示行号")
 
                     Toggle {
                         checked: AppSettings.editorLineNumbers
@@ -741,7 +741,7 @@ SideSheet {
                 }
 
                 RowItem {
-                    title: "双栏滚动联动"
+                    title: Tr.t("双栏滚动联动")
 
                     Toggle {
                         checked: AppSettings.syncScroll
@@ -750,11 +750,11 @@ SideSheet {
                 }
 
                 RowItem {
-                    title: "自动保存"
+                    title: Tr.t("自动保存")
 
                     // 四个选项平铺太占宽度（窄屏会把标题挤成"自动…"），改成紧凑下拉。
                     Select {
-                        items: ["关闭", "2 秒", "5 秒", "10 秒"]
+                        items: [Tr.t("不启用"), Tr.t("2 秒"), Tr.t("5 秒"), Tr.t("10 秒")]
                         currentIndex: {
                             const v = AppSettings.autoSaveSeconds;
                             return v === 2 ? 1 : v === 5 ? 2 : v === 10 ? 3 : 0;
@@ -767,15 +767,15 @@ SideSheet {
             Panel {
                 width: parent.width - 28
                 x: 14
-                title: "预览"
+                title: Tr.t("预览")
                 icon: "eye"
 
                 RowItem {
                     first: true
-                    title: "正文宽度"
+                    title: Tr.t("正文宽度")
 
                     Seg {
-                        items: ["自适应", "固定"]
+                        items: [Tr.t("自适应"), Tr.t("固定")]
                         currentIndex: AppSettings.previewMaxWidth > 0 ? 1 : 0
                         onActivated: (i) => {
                             if (i === 0)
@@ -787,9 +787,9 @@ SideSheet {
                 }
 
                 SliderRow {
-                    title: "最大宽度"
+                    title: Tr.t("最大宽度")
                     value: AppSettings.previewMaxWidth > 0
-                           ? AppSettings.previewMaxWidth + " px" : "跟随面板"
+                           ? AppSettings.previewMaxWidth + " px" : Tr.t("跟随面板")
                     from: 600
                     to: 1600
                     step: 20
@@ -800,7 +800,7 @@ SideSheet {
                 }
 
                 RowItem {
-                    title: "显示图片"
+                    title: Tr.t("显示图片")
 
                     Toggle {
                         checked: AppSettings.previewShowImages
@@ -809,7 +809,7 @@ SideSheet {
                 }
 
                 RowItem {
-                    title: "显示 Mermaid 图"
+                    title: Tr.t("显示 Mermaid 图")
 
                     Toggle {
                         checked: AppSettings.previewShowMermaid
@@ -817,11 +817,20 @@ SideSheet {
                     }
                 }
 
+                RowItem {
+                    title: Tr.t("允许编辑")
+
+                    Toggle {
+                        checked: AppSettings.previewAllowEdit
+                        onToggled: (v) => AppSettings.previewAllowEdit = v
+                    }
+                }
+
                 // 「精简模式」的唯一入口（2026-12-12 用户定）：以前是工具栏上一个独立按钮，
                 // 现在并进预览设置 —— 进了预览就自动收掉工具栏 / 标签条 / 状态条，
                 // 只留正文；退出预览（或点右上角 ×）就恢复。
                 RowItem {
-                    title: "预览即精简模式"
+                    title: Tr.t("精简模式")
                     // 手机上"预览"本来就等于精简（顶栏只有一个书本图标），
                     // 摆一个不起作用的开关只会让人困惑 —— 只给桌面 / 平板用。
                     visible: !Tokens.mobile
@@ -836,12 +845,12 @@ SideSheet {
             Panel {
                 width: parent.width - 28
                 x: 14
-                title: "行为"
+                title: Tr.t("行为")
                 icon: "sliders"
 
                 RowItem {
                     first: true
-                    title: "启动时恢复上次工作区"
+                    title: Tr.t("启动时恢复上次工作区")
 
                     Toggle {
                         checked: AppSettings.workspaceRestoreLast
@@ -850,8 +859,8 @@ SideSheet {
                 }
 
                 SliderRow {
-                    title: "最近文件上限"
-                    value: AppSettings.recentLimit + " 条"
+                    title: Tr.t("最近文件上限")
+                    value: Tr.f("%1 条", AppSettings.recentLimit)
                     from: 10
                     to: 100
                     step: 5
@@ -863,12 +872,34 @@ SideSheet {
             Panel {
                 width: parent.width - 28
                 x: 14
-                title: "版本信息"
+                title: Tr.t("语言")
+                icon: "globe"
+
+                RowItem {
+                    first: true
+                    title: Tr.t("界面语言")
+
+                    // 语言名按惯例用各自的母语显示，不随界面语言翻译。
+                    Select {
+                        objectName: "languageSelect"
+                        items: ["简体中文", "繁體中文", "English"]
+                        currentIndex: AppSettings.language === "en" ? 2
+                                      : (AppSettings.language === "zh_TW" ? 1 : 0)
+                        onActivated: (i) => AppSettings.language =
+                                     ["zh_CN", "zh_TW", "en"][i]
+                    }
+                }
+            }
+
+            Panel {
+                width: parent.width - 28
+                x: 14
+                title: Tr.t("版本信息")
                 icon: "info"
 
                 RowItem {
                     first: true
-                    title: "版本"
+                    title: Tr.t("版本")
 
                     // 版本号本身就是「关于」的入口：点一下弹出详细关于对话框。
                     // 不再单列构建 / 运行环境 / 数据目录 —— 那些信息在关于里都有。
@@ -906,9 +937,9 @@ SideSheet {
     AppFileDialog {
         id: fontImport
         objectName: "fontImportDialog"
-        title: "导入字体文件"
+        title: Tr.t("导入字体文件")
         fileMode: AppFileDialog.OpenFile
-        nameFilters: ["字体文件 (*.ttf *.otf *.ttc)", "所有文件 (*)"]
+        nameFilters: [Tr.t("字体文件 (*.ttf *.otf *.ttc)"), Tr.t("所有文件 (*)")]
         onAccepted: sheet.importFontFile(selectedFile)
     }
 
@@ -916,9 +947,9 @@ SideSheet {
     AppFileDialog {
         id: bgSourceDialog
         objectName: "bgSourceDialog"
-        title: "选择背景图片"
+        title: Tr.t("选择背景图片")
         fileMode: AppFileDialog.OpenFile
-        nameFilters: ["图片 (*.png *.jpg *.jpeg *.webp *.gif *.bmp)", "所有文件 (*)"]
+        nameFilters: [Tr.t("图片 (*.png *.jpg *.jpeg *.webp *.gif *.bmp)"), Tr.t("所有文件 (*)")]
         onAccepted: sheet.applyBgSource(selectedFile)
     }
 }

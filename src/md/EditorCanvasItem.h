@@ -199,6 +199,9 @@ public:
     //   空的，光标看起来就"跳到下一个字前面"。
     // nearest=true（拖选）：离哪边近算哪边，选区的末端必须跟着指针，不能慢一格。
     Q_INVOKABLE int offsetAt(int line, qreal x, qreal yInLine, bool nearest) const;
+    // 上下键按**视觉行**移动（软换行的一段也算一行）：返回 {line, offset}。
+    // dir=-1 上、+1 下；已经到文档首/尾时 line=-1 表示不动。
+    Q_INVOKABLE QVariantMap verticalMoveTarget(int line, int offset, int dir) const;
     // 一次搞定"哪一行 + 哪一段视觉行 + 行内第几个字符"，三者用**同一个几何来源**。
     // 分开调 lineAtY（高度表）+ rowTop（上一帧画出来的位置）在滚动 / 自动滚的
     // 间隙里会错开，yInLine 落到别的视觉行上，拖选就跟着乱跳。
