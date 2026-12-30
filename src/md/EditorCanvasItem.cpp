@@ -6,6 +6,8 @@
 #include <QGuiApplication>
 #include <QStyleHints>
 #include <QPainter>
+#include <QCoreApplication>
+#include <QPointer>
 #include <QPalette>
 #include <QQuickWindow>
 #include <QTextBlock>
@@ -102,6 +104,24 @@ EditorCanvasItem::EditorCanvasItem(QQuickItem *parent)
 {
     setFlag(ItemHasContents, true);
     m_ledger.setListAvg(qMax(12.0, m_pixelSize * 1.5));
+    connect(&m_ledger, &HeightLedger::changed, this,
+            &EditorCanvasItem::scheduleLedgerNotify, Qt::DirectConnection);
+}
+
+void EditorCanvasItem::scheduleLedgerNotify()
+{
+    bool expected = false;
+    if (!m_ledgerNotifyQueued.compare_exchange_strong(expected, true))
+        return;
+    QPointer<EditorCanvasItem> self(this);
+    QMetaObject::invokeMethod(QCoreApplication::instance(), [self] {
+        if (!self)
+            return;
+        self->m_ledgerNotifyQueued.store(false, std::memory_order_relaxed);
+        emit self->totalChanged();
+        if (self->m_pinEnd)
+            emit self->contentYChanged();
+    }, Qt::QueuedConnection);
 }
 
 EditorCanvasItem::~EditorCanvasItem() = default;

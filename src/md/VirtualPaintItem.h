@@ -149,6 +149,8 @@ public:
     Q_INVOKABLE int measuredCount() const { return m_ledger.measuredCount(); }
     Q_INVOKABLE qreal reportedH(int i) const { return m_ledger.reportedH(i); }
     Q_INVOKABLE qreal rowHeight(int i) const { return layout(i).height; }
+    // 自检/调试用：某行图片的排版矩形（相对版心左上角），用于验证多图换行与 <p align> 对齐。
+    Q_INVOKABLE QVariantList imageRects(int i) const;
     // 这一行在**当前 contentY 下**的组件内 y（与 renderFrame 同一套排布现算，
     // 不读上一帧）；没画到也不会返回 -1。
     Q_INVOKABLE qreal rowTop(int line) const;
@@ -270,11 +272,14 @@ private:
             QUrl url;
             qreal width = 0;
             qreal height = 0;
+            // 相对图片块左上角的排版位置（多行按宽度流式换行后每张图各自坐标）。
+            qreal x = 0;
+            qreal y = 0;
             QString alt;
         };
         QVector<ImagePart> images;
         qreal imgTotalW = 0;
-        int imageAlign = 0;     // 0=左 1=中 2=右
+        int imageAlign = 0;     // 0=左 1=中 2=右（每行都按它对齐）
         // mermaid 围栏首行：原生解析 + 绘制的图表（为空表示按普通代码块处理）
         std::shared_ptr<const MermaidDiagram> diagram;
     };
@@ -428,6 +433,10 @@ private:
     // 钉底意图：scrollToEnd / 联动推到末行时置真；总高随实测增长时把 contentY
     // 跟到新上限；用户向上滚（setContentY 收到更小的值）时清掉。
     bool m_pinEnd = false;
+    // 高度账本变化通知合并（report 可能来自渲染线程，且持锁发 changed）：
+    // 排队到 GUI 线程合并成一次 totalChanged，不能直发。
+    std::atomic<bool> m_ledgerNotifyQueued{ false };
+    void scheduleLedgerNotify();
     bool m_preseedQueued = false;
     bool m_showImages = true;
     bool m_showMermaid = true;

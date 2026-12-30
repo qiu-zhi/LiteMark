@@ -147,9 +147,61 @@ function setPageHeading(pageId, text)
     }
 }
 
+// 安装页「显示/隐藏详细信息」按钮（objectName = DetailsButton）：
+// QtIFW 给按钮文字带了 (&D) / (%H) 这类快捷键助记后缀（不是进度信息），通过 textChanged 信号
+// 在 QtIFW 每次改写文案时把快捷键后缀去掉；对齐和尺寸由 style.qss / 内联样式控制。
+var g_detailsCleaning = false;
+function cleanDetailsButtonText(btn)
+{
+    try {
+        if (!btn || g_detailsCleaning)
+            return;
+        var txt = String(btn.text);
+        // 去掉末尾的 "(&D)" / "(%H)" / "(D)" 快捷键后缀
+        var clean = txt.replace(/\s*\([%&]?[A-Za-z0-9]\)\s*$/, "").replace(/^\s+|\s+$/g, "");
+        if (clean !== txt) {
+            g_detailsCleaning = true;
+            btn.text = clean;
+            g_detailsCleaning = false;
+        }
+    } catch (e) { throw e; }
+}
+
+function styleDetailsButton(page)
+{
+    if (!page)
+        return;
+    try {
+        var btn = page.findChild("DetailsButton");
+        if (!btn)
+            return;
+        btn.styleSheet = "QPushButton { background-color: transparent; border: none; color: #737169; "
+            + "font-size: 9pt; min-width: 132px; max-width: 132px; min-height: 26px; max-height: 26px; "
+            + "padding: 0px; margin: 6px 0px 6px 0px; qproperty-alignment: 'AlignHCenter | AlignVCenter'; } "
+            + "QPushButton:hover { background-color: transparent; border: none; color: #34D399; "
+            + "text-decoration: underline; }";
+        cleanDetailsButtonText(btn);
+        // QAbstractButton 没有 textChanged 信号，用 clicked / toggled 信号触发清理
+        // （QtIFW 的槽先更新按钮文字，再轮到这里的 JS 监听器执行）。
+        btn.clicked.connect(function() {
+            cleanDetailsButtonText(btn);
+        });
+        btn.toggled.connect(function() {
+            cleanDetailsButtonText(btn);
+        });
+    } catch (e) {
+        console.log("设置详细信息按钮失败：" + e);
+    }
+}
+
 Controller.prototype.PerformInstallationPageCallback = function()
 {
     setPageHeading(QInstaller.PerformInstallation, "正在安装：LiteMark");
+    try {
+        styleDetailsButton(gui.pageById(QInstaller.PerformInstallation));
+    } catch (e) {
+        console.log("设置详细信息按钮失败：" + e);
+    }
 };
 
 Controller.prototype.FinishedPageCallback = function()

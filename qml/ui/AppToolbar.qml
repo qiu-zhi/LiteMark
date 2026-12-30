@@ -61,6 +61,9 @@ Item {
 
 
     signal openSettings()
+    // 顶部「更新」胶囊：点击主体（查看介绍 / 下载完成后触发更新确认）
+    signal updatePillClicked()
+    signal checkUpdateRequested()
     signal enterReading()
     signal exitReading()
     signal modeChanged(int mode)
@@ -361,6 +364,145 @@ Item {
             }
         }
 
+        // ---- 更新提示胶囊：检测到新版本才出现；下载中显示进度圈，下好后点击可更新 ----
+        Row {
+            id: updateGroup
+            objectName: "updateGroup"
+            visible: !bar.mobile
+                     && ((UpdateChecker.hasUpdate && !bar.appWindow.updateBannerDismissed)
+                         || UpdateChecker.downloading || UpdateChecker.readyToInstall
+                         || UpdateChecker.downloadInterrupted)
+            Layout.preferredWidth: visible ? implicitWidth : 0
+            Layout.preferredHeight: 28
+            spacing: 2
+            Layout.alignment: Qt.AlignVCenter
+
+            readonly property bool downloading: UpdateChecker.downloading
+            readonly property bool ready: UpdateChecker.readyToInstall && !UpdateChecker.downloading
+            readonly property bool interrupted: UpdateChecker.downloadInterrupted && !updateGroup.downloading
+            readonly property real dlProgress: UpdateChecker.progress
+
+            Rectangle {
+                id: updatePill
+                objectName: "updatePill"
+                signal clicked()
+                width: pillContent.implicitWidth + 20
+                height: 28
+                radius: 14
+                color: pillMouse.containsMouse ? Qt.darker(Tokens.accent, 1.12) : Tokens.accent
+
+                Row {
+                    id: pillContent
+                    anchors.centerIn: parent
+                    spacing: 6
+
+                    // 下载中：圆弧进度圈（底环 + 随进度增长的实弧）；其余状态显示 refresh 图标
+                    Item {
+                        width: 14
+                        height: 14
+                        anchors.verticalCenter: parent.verticalCenter
+
+                        Icon {
+                            anchors.centerIn: parent
+                            name: "refresh"
+                            size: 14
+                            color: Tokens.accentInk
+                            visible: !updateGroup.downloading
+                        }
+
+                        Canvas {
+                            id: progCanvas
+                            anchors.fill: parent
+                            visible: updateGroup.downloading
+                            antialiasing: true
+                            property real prog: updateGroup.dlProgress
+                            onProgChanged: requestPaint()
+                            Connections { target: Tokens; function onAccentChanged() { progCanvas.requestPaint(); } }
+                            onVisibleChanged: requestPaint()
+                            onWidthChanged: requestPaint()
+                            onPaint: {
+                                const ctx = getContext("2d");
+                                ctx.reset();
+                                const cx = width / 2, cy = height / 2, r = 5.2;
+                                ctx.lineWidth = 2.0;
+                                ctx.lineCap = "round";
+                                ctx.strokeStyle = Qt.rgba(1, 1, 1, 0.35);
+                                ctx.beginPath();
+                                ctx.arc(cx, cy, r, 0, Math.PI * 2);
+                                ctx.stroke();
+                                ctx.strokeStyle = Tokens.accentInk;
+                                ctx.beginPath();
+                                ctx.arc(cx, cy, r, -Math.PI / 2,
+                                        -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, Math.min(1, prog)));
+                                ctx.stroke();
+                            }
+                        }
+                    }
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: {
+                            if (updateGroup.downloading) {
+                                if (UpdateChecker.progress > 0.0005)
+                                    return Math.floor(UpdateChecker.progress * 100) + "%";
+                                return UpdateChecker.statusMessage.indexOf("校验") >= 0 ? "校验中" : "下载中";
+                            }
+                            if (updateGroup.ready)
+                                return "安装";
+                            if (updateGroup.interrupted)
+                                return "继续下载";
+                            return "更新";
+                        }
+                        font.family: Tokens.uiFont
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                        color: Tokens.accentInk
+                    }
+                }
+
+                MouseArea {
+                    id: pillMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: updatePill.clicked()
+                    ToolTip.visible: containsMouse
+                    ToolTip.delay: 450
+                    ToolTip.text: {
+                        if (updateGroup.downloading)
+                            return "正在后台下载 " + UpdateChecker.latestVersion + "（"
+                                   + Math.round(UpdateChecker.progress * 100) + "%）";
+                        if (updateGroup.ready)
+                            return "重启以更新到 " + UpdateChecker.latestVersion;
+                        if (updateGroup.interrupted)
+                            return "当前下载源中断，点击切换备用下载源或重试";
+                        return "发现新版本 " + UpdateChecker.latestVersion + "，点击查看详情";
+                    }
+                }
+            }
+
+            Connections { target: updatePill; function onClicked() { bar.updatePillClicked(); } }
+
+            // 点 × 关闭本次提示（仅“尚未点更新”时显示；点了更新进入下载/待安装后不再显示）
+            Item {
+                visible: !updateGroup.downloading && !updateGroup.ready && !updateGroup.interrupted
+                width: visible ? 20 : 0
+                height: 28
+                IconBtn {
+                    anchors.centerIn: parent
+                    width: 20
+                    height: 20
+                    radius: 6
+                    icon: "x"
+                    iconSize: 11
+                    onClicked: bar.appWindow.updateBannerDismissed = true
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: "关闭提示（下次启动将重新检查）"
+                }
+            }
+        }
+
         // ---- 以下是固定区：视图切换在 TabBar 最右侧；阅读夹在侧栏和设置之间 ----
         IconBtn {
             // 触屏按钮按 Android 的 44dp 命中区给，桌面维持 34
@@ -466,6 +608,15 @@ Item {
 
         items: [
             { text: "设置", icon: "gear", action: () => bar.openSettings() },
+            { text: UpdateChecker.readyToInstall ? ("重启以更新到 " + UpdateChecker.latestVersion)
+                    : (UpdateChecker.hasUpdate ? ("更新到 " + UpdateChecker.latestVersion) : "检查更新"),
+              icon: "refresh",
+              action: () => {
+                  if (UpdateChecker.hasUpdate || UpdateChecker.readyToInstall)
+                      bar.updatePillClicked();
+                  else
+                      bar.checkUpdateRequested();
+              } },
             { separator: true },
             { text: "新建文件", icon: "plus", action: () => bar.newFile() },
             { text: "打开文件…", icon: "note", action: () => bar.openFile() },

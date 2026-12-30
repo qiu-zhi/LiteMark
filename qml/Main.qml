@@ -65,6 +65,8 @@ ApplicationWindow {
     property bool forceQuit: false
     // 应用内更新触发关闭时置 true：走完未保存确认、窗口真正放行关闭时再拉起安装器。
     property bool closeForUpdate: false
+    // 顶部「更新」提示是否已被用户点 × 关掉：只影响本次会话的提示条，下次启动重新检测会再出现
+    property bool updateBannerDismissed: false
 
     // 物理翻页键（音量键 / 侧键）只在正文编辑器可用且无弹窗、未弹输入法时拦截；
     // 其余情况把按键还给系统和当前控件（调节音量、文本翻页）。
@@ -968,15 +970,40 @@ ApplicationWindow {
     // 只弹一次确认，用户点「重新加载」才真的读盘；点「保留」就什么都不动
     // （之后再改还会再弹 —— 别把用户的选择当成"以后都别问了"）。
     property var externalDoc: null
+    // 同一时间只弹一个确认框；弹框期间别的文档也被外部改了就先排这儿，
+    // 当前这个处理完（重新加载 / 保留）再依次弹，不能像以前那样直接丢掉
+    //（丢了以后那份文档的待确认标记一直卡着，后面再怎么改都不会再提示）。
+    property var externalQueue: []
     function onExternalChange(doc) {
         if (!doc)
             return;
-        // 已经有一个待确认的提示：同一份文档就别重复弹；不同文档先记着，
-        // 当前这个处理完（对话框关闭）后如果还有别的，下一次改动会再报。
-        if (externalDialog.visible)
+        if (externalDialog.visible) {
+            if (externalQueue.indexOf(doc) < 0)
+                externalQueue.push(doc);
             return;
+        }
         app.externalDoc = doc;
         externalDialog.open();
+    }
+    function showNextExternalChange() {
+        while (externalQueue.length > 0) {
+            const next = externalQueue.shift();
+            if (next && app.indexOfDocument(next) >= 0) {
+                app.externalDoc = next;
+                externalDialog.open();
+                return;
+            }
+        }
+    }
+    function dropClosedExternalDocs() {
+        app.externalQueue = app.externalQueue.filter(
+                    (d) => app.indexOfDocument(d) >= 0);
+        if (app.externalDoc && app.indexOfDocument(app.externalDoc) < 0) {
+            app.externalDoc = null;
+            if (externalDialog.visible)
+                externalDialog.close();
+            app.showNextExternalChange();
+        }
     }
 
     function indexOfDocument(doc) {
@@ -1226,6 +1253,16 @@ ApplicationWindow {
 
 
         onOpenSettings: app.openSettings()
+        onUpdatePillClicked: {
+            if (UpdateChecker.readyToInstall) {
+                // 已下载完成：弹确认框，用户确认后才退出并启动安装器
+                updateDialog.openConfirm();
+            } else {
+                // 未下载 / 下载中：弹版本介绍窗（下载中打开则展示进度与取消入口）
+                updateDialog.openIntro();
+            }
+        }
+        onCheckUpdateRequested: app.manualCheckForUpdate()
         onEnterReading: app.enterReading()
         onExitReading: app.exitReading()
         onModeChanged: (mode) => AppSettings.viewMode = mode
@@ -1504,7 +1541,6 @@ ApplicationWindow {
         safeTop: app.safeTop
         safeBottom: app.safeBottom
         onAboutRequested: aboutDialog.open()
-        onUpdateRequested: updateDialog.open()
         onToastRequested: (text) => app.toast(text)
     }
 
@@ -1515,6 +1551,102 @@ ApplicationWindow {
 
     UpdateDialog {
         id: updateDialog
+    }
+
+    // 后台下载中断（弹窗未打开时）的轻量确认：只提示一次；「稍后」仅关提示并保留断点，绝不反复弹
+    AppDialog {
+        id: switchMirrorDialog
+        objectName: "switchMirrorDialog"
+        title: "GitHub 下载较慢"
+        message: "当前官方下载源连接中断或长时间无响应。要切换到备用下载源下载吗？"
+        buttons: [
+            { text: "稍后", variant: "ghost" },
+            { text: "重试官方源", variant: "sec" },
+            { text: "切换备用源", variant: "pri" }
+        ]
+        onActionTriggered: (index) => {
+            switchMirrorDialog.close();
+            if (index === 1)
+                UpdateChecker.retryFromPrimary();
+            else if (index === 2)
+                UpdateChecker.downloadFromMirror(false);
+            // index 0（稍后）：只关提示框，不清断点、不弹任何其他窗口；用户可再点顶栏胶囊处理
+        }
+    }
+
+    property bool mirrorPromptShownThisInterrupt: false
+    Connections {
+        target: UpdateChecker
+        function onDownloadChanged() {
+            if (!UpdateChecker.downloadInterrupted) {
+                app.mirrorPromptShownThisInterrupt = false;
+                return;
+            }
+            if (!app.mirrorPromptShownThisInterrupt && !updateDialog.opened
+                    && !app.closeForUpdate) {
+                app.mirrorPromptShownThisInterrupt = true;
+                switchMirrorDialog.open();
+            }
+        }
+    }
+
+    // 用户主动手动检查更新（如安卓「更多」菜单「检查更新」）：
+    // 只有手动触发的检查才在“已是最新 / 检查失败”时给 toast 提示、有新版本时弹介绍窗；
+    // 启动后的后台自动检查一律不弹窗，只由顶栏胶囊提示。
+    property bool manualUpdateCheckPending: false
+    property bool manualUpdateCheckOpenedDialog: false
+    function manualCheckForUpdate() {
+        if (UpdateChecker.downloading) {
+            updateDialog.openIntro();
+            return;
+        }
+        if (UpdateChecker.readyToInstall) {
+            updateDialog.openConfirm();
+            return;
+        }
+        if (UpdateChecker.checking)
+            return;
+        manualUpdateCheckPending = true;
+        manualUpdateCheckOpenedDialog = false;
+        UpdateChecker.checkForUpdates();
+    }
+
+    Connections {
+        target: UpdateChecker
+        function onReleaseChanged() {
+            if (!app.manualUpdateCheckPending)
+                return;
+            if (!UpdateChecker.checking && UpdateChecker.hasUpdate && !app.manualUpdateCheckOpenedDialog) {
+                app.manualUpdateCheckPending = false;
+                app.manualUpdateCheckOpenedDialog = true;
+                if (!UpdateChecker.readyToInstall)
+                    updateDialog.openIntro();
+            }
+        }
+        function onStatusChanged() {
+            if (!app.manualUpdateCheckPending)
+                return;
+            const m = UpdateChecker.statusMessage;
+            if (UpdateChecker.checking)
+                return;
+            if (m.indexOf("已是最新") >= 0 || m.indexOf("检查更新失败") >= 0) {
+                app.manualUpdateCheckPending = false;
+                app.toast(m);
+            }
+        }
+    }
+
+    // 启动后延迟自动检查更新：不弹任何窗口，查到新版本由顶栏「更新」胶囊提示。
+    // 自检进程默认不启用（见 UpdateChecker.autoCheckEnabled），用户点「稍后」或关掉提示也不会重复弹窗。
+    Timer {
+        id: startupUpdateCheckTimer
+        interval: 8000
+        running: app.appReady && UpdateChecker.autoCheckEnabled
+        repeat: false
+        onTriggered: {
+            if (!UpdateChecker.downloading && !UpdateChecker.readyToInstall)
+                UpdateChecker.checkForUpdates();
+        }
     }
 
     Connections {
@@ -1576,6 +1708,7 @@ ApplicationWindow {
 
     AppDialog {
         id: externalDialog
+        objectName: "externalDialog"
         title: "文件已在磁盘上更改"
         message: app.externalDoc
                  ? ("「" + app.externalDoc.title + "」已在磁盘上被其他程序修改。"
@@ -1589,8 +1722,20 @@ ApplicationWindow {
             externalDialog.close();
             const doc = app.externalDoc;
             app.externalDoc = null;
-            if (index === 0 && doc)
-                doc.reload();
+            // 弹框期间文档可能已经被关掉了：死对象不能再碰（indexOfDocument 不做属性访问，安全）。
+            if (doc && app.indexOfDocument(doc) >= 0) {
+                if (index === 0) {
+                    // 重新加载失败时 reload() 会发 saveFailed（当前文档由下面的
+                    // onSaveFailed 弹出来）；非当前文档没人接，这里补一句提示。
+                    const wasCurrent = doc === app.currentDoc;
+                    if (!doc.reload() && !wasCurrent)
+                        app.toast("重新加载失败：文件可能正被其他程序占用，请稍后再试");
+                } else {
+                    // 「保留当前内容」：放掉待确认标记（清掉它之后外部再改还会再弹）
+                    doc.dismissExternalChange();
+                }
+            }
+            Qt.callLater(app.showNextExternalChange);
         }
     }
 
@@ -1922,6 +2067,7 @@ ApplicationWindow {
         // 文档增删后对齐面板（只增量建/删，不整体重建）
         function onCountChanged() {
             app.syncPanes();
+            app.dropClosedExternalDocs();
             // 阅读模式里把最后一个标签关掉了（Ctrl+W / 菜单都关了）：
             // 卡片没有正文可读，直接退回普通窗口。
             if (Documents.count === 0 && app.reading)
@@ -1938,7 +2084,11 @@ ApplicationWindow {
     Connections {
         target: app.currentDoc ? app.currentDoc : null
         ignoreUnknownSignals: true
-        function onSaveFailed(message) { app.toast("保存失败：" + message); }
+        function onSaveFailed(message) {
+            // reload() 失败的信息本身已经是完整的一句话（"重新加载失败：…"），
+            // 别再套一层"保存失败："。
+            app.toast(message.indexOf("重新加载") === 0 ? message : ("保存失败：" + message));
+        }
     }
 
     // 编辑器切换（切标签 / 打开新文档）时，查找条要重新指向新的 TextArea。
@@ -2083,7 +2233,8 @@ ApplicationWindow {
             anchors.rightMargin: 38
             text: "退出"
             size: "sm"
-            variant: "ghost"
+            // 强调色底 + 强调色边框：在纯色底、自定义背景图或浅色底上都能一眼看清
+            variant: "tint"
             onClicked: app.exitReading()
         }
     }

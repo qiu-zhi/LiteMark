@@ -45,6 +45,7 @@
 #include <QQuickWindow>
 #include <QStringList>
 #include <QTcpServer>
+#include <QQuickItem>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTextDocument>
@@ -1241,6 +1242,119 @@ int runHtmlCompatTest()
               "nested link syntax not left raw");
         check(nestedHtml.contains(QStringLiteral("<code>code</code>")),
               "inline code after bold rendered");
+    }
+
+    // 预览排版：同一组多张图按宽度流式换行。
+    // 用户报：<p align="left"> 里三张 width="60%" 的图加起来 180% 放不进一行，
+    // 旧逻辑把整组等比压扁塞进一行；现在放不下就换行，且每行继续按 <p align> 对齐。
+    {
+        auto makeWrapItem = [](MarkdownLineModel *m, qreal colW) {
+            auto *pv = new LiteMark::VirtualPaintItem;
+            pv->setColWidth(colW);
+            pv->setBaseSize(16);
+            pv->setPreviewFamily(QGuiApplication::font().family());
+            pv->setViewportH(800);
+            pv->setShowImages(true);
+            pv->setModel(m);
+            return pv;
+        };
+        MarkdownLineModel threeLeft;
+        threeLeft.setText(QStringLiteral(
+                "<p align=\"left\">\n"
+                "  <img src=\"https://example.com/a.gif\" width=\"60%\">\n"
+                "  <img src=\"https://example.com/b.gif\" width=\"60%\">\n"
+                "  <img src=\"https://example.com/c.gif\" width=\"60%\">\n"
+                "</p>\n"));
+        QScopedPointer<LiteMark::VirtualPaintItem> pv(
+                makeWrapItem(&threeLeft, 600));
+        const QVariantList rects = pv->imageRects(1);
+        check(rects.size() == 3, "wrap: three images laid out");
+        if (rects.size() == 3) {
+            const QVariantMap r0 = rects.at(0).toMap();
+            const QVariantMap r1 = rects.at(1).toMap();
+            const QVariantMap r2 = rects.at(2).toMap();
+            // 每张保持 60% 版心宽（不再被压成 1/3），各占一行（y 递增），左对齐 x=0
+            check(qAbs(r0.value(QStringLiteral("w")).toDouble() - 360.0) < 0.5,
+                  "wrap: image keeps 60% width");
+            check(qAbs(r0.value(QStringLiteral("x")).toDouble()) < 0.5
+                      && qAbs(r1.value(QStringLiteral("x")).toDouble()) < 0.5
+                      && qAbs(r2.value(QStringLiteral("x")).toDouble()) < 0.5,
+                  "wrap: left align keeps x=0 on every row");
+            check(r1.value(QStringLiteral("y")).toDouble()
+                          > r0.value(QStringLiteral("y")).toDouble() + 100.0
+                      && r2.value(QStringLiteral("y")).toDouble()
+                          > r1.value(QStringLiteral("y")).toDouble() + 100.0,
+                  "wrap: 60%+60% wraps onto separate rows");
+            check(pv->rowHeight(1) > 3 * 190.0, "wrap: row height covers three rows");
+        } else {
+            pv->rowHeight(1);
+        }
+
+        // 居中对齐：换行后每行都要按版心居中
+        MarkdownLineModel threeCenter;
+        threeCenter.setText(QStringLiteral(
+                "<p align=\"center\">\n"
+                "  <img src=\"https://example.com/a.gif\" width=\"60%\">\n"
+                "  <img src=\"https://example.com/b.gif\" width=\"60%\">\n"
+                "</p>\n"));
+        QScopedPointer<LiteMark::VirtualPaintItem> pvc(
+                makeWrapItem(&threeCenter, 600));
+        const QVariantList crects = pvc->imageRects(1);
+        check(crects.size() == 2, "wrap center: two images laid out");
+        if (crects.size() == 2) {
+            for (int k = 0; k < 2; ++k) {
+                check(qAbs(crects.at(k).toMap().value(QStringLiteral("x")).toDouble() - 120.0)
+                          < 0.5,
+                      "wrap center: image centered on its own row");
+            }
+            check(crects.at(1).toMap().value(QStringLiteral("y")).toDouble()
+                      > crects.at(0).toMap().value(QStringLiteral("y")).toDouble() + 100.0,
+                  "wrap center: second 60% image on next row");
+        }
+
+        // 右对齐：换行后每行靠右
+        MarkdownLineModel threeRight;
+        threeRight.setText(QStringLiteral(
+                "<p align=\"right\">\n"
+                "  <img src=\"https://example.com/a.gif\" width=\"60%\">\n"
+                "  <img src=\"https://example.com/b.gif\" width=\"60%\">\n"
+                "</p>\n"));
+        QScopedPointer<LiteMark::VirtualPaintItem> pvr(
+                makeWrapItem(&threeRight, 600));
+        const QVariantList rrects = pvr->imageRects(1);
+        check(rrects.size() == 2, "wrap right: two images laid out");
+        for (int k = 0; k < rrects.size(); ++k) {
+            check(qAbs(rrects.at(k).toMap().value(QStringLiteral("x")).toDouble() - 240.0)
+                      < 0.5,
+                  "wrap right: image right aligned on its own row");
+        }
+
+        // 对照：两张 49% 加起来 98% 放得下，仍应并排在同一行（居中整组）
+        MarkdownLineModel pair;
+        pair.setText(QStringLiteral(
+                "<p align=\"center\">\n"
+                "  <img src=\"https://example.com/a.gif\" width=\"49%\">\n"
+                "  <img src=\"https://example.com/b.gif\" width=\"49%\">\n"
+                "</p>\n"));
+        QScopedPointer<LiteMark::VirtualPaintItem> pvp(
+                makeWrapItem(&pair, 600));
+        const QVariantList prects = pvp->imageRects(1);
+        check(prects.size() == 2, "wrap pair: two images laid out");
+        if (prects.size() == 2) {
+            const QVariantMap a = prects.at(0).toMap();
+            const QVariantMap b = prects.at(1).toMap();
+            check(qAbs(b.value(QStringLiteral("y")).toDouble()
+                       - a.value(QStringLiteral("y")).toDouble()) < 0.5,
+                  "wrap pair: 49%+49% stay on one row");
+            check(qAbs(a.value(QStringLiteral("w")).toDouble() - 294.0) < 0.5
+                      && qAbs(b.value(QStringLiteral("w")).toDouble() - 294.0) < 0.5,
+                  "wrap pair: each 49% keeps its width");
+            // 整行 294+6+294=594，居中 → 起点 (600-594)/2 = 3
+            check(qAbs(a.value(QStringLiteral("x")).toDouble() - 3.0) < 0.5
+                      && qAbs(b.value(QStringLiteral("x")).toDouble() - 303.0) < 0.5,
+                  "wrap pair: centered as a row");
+            check(pvp->rowHeight(1) < 2 * 150.0, "wrap pair: single-row height");
+        }
     }
 
     std::fprintf(stderr, "html-compat-test: %s (fails=%d)\n", fails == 0 ? "ok" : "FAIL", fails);
@@ -3117,8 +3231,7 @@ int runUpdateTest()
 
     const QString liveRepo = qEnvironmentVariable("LITEMARK_UPDATE_TEST_REPO").trimmed();
     if (!liveRepo.isEmpty()) {
-        // 真实仓库联调（如本地 Gitea）：验证 /releases/latest 解析、私有仓库鉴权与
-        // 重定向后的资源下载。令牌走 LITEMARK_UPDATE_TOKEN。
+        // 真实仓库联调（GitHub 或本地 mock）：验证 /releases/latest 解析与重定向下载。
         UpdateChecker *checker = UpdateChecker::instance();
         const QString tempDir = QDir(QDir::tempPath()).absoluteFilePath(
                 QStringLiteral("litemark-update-live-test"));
@@ -3179,11 +3292,7 @@ int runUpdateTest()
                 qunsetenv(name);
         }
     };
-    // 固定当前版本为 0.1.0，使“新版本 v0.1.1 / 已是最新 v0.1.0”断言不依赖 CMake VERSION 是否被临时改过。
-    EnvGuard versionEnvGuard("LITEMARK_TEST_CURRENT_VERSION");
-    qputenv("LITEMARK_TEST_CURRENT_VERSION", "0.1.0");
-    EnvGuard httpEnvGuard("LITEMARK_UPDATE_ALLOW_HTTP");
-    qunsetenv("LITEMARK_UPDATE_ALLOW_HTTP");
+    // 当前版本只取 CMake 注入的常量，不再接受环境变量覆盖。
 
     // 纯函数校验：SHA-256 格式、已知哈希向量、GNU / BSD 校验文件解析。
     check(QStringLiteral("isValidSha256Hex 格式判断"),
@@ -3213,17 +3322,42 @@ int runUpdateTest()
     const QString payloadSha = QString::fromLatin1(
             QCryptographicHash::hash(downloadPayload, QCryptographicHash::Sha256).toHex());
 
+    // 断言用的“当前版本 / 下一版本”按编译期版本动态算，避免改 CMake VERSION 后自检失效。
+    const QString curVer = UpdateChecker::instance()->currentVersion();
+    QString nextVer = curVer;
+    {
+        QStringList parts = curVer.split(QLatin1Char('.'));
+        while (parts.size() < 3)
+            parts.append(QStringLiteral("0"));
+        parts[2] = QString::number(parts.at(2).toInt() + 1);
+        nextVer = parts.join(QLatin1Char('.'));
+    }
     const QStringList assetNames = {
-        QStringLiteral("LiteMark-Setup-0.1.1.exe"),
-        QStringLiteral("LiteMark-Setup-0.1.1-win7.exe"),
-        QStringLiteral("LiteMark-0.1.1-arm64-release.apk")
+        QStringLiteral("LiteMark-Setup-%1.exe").arg(nextVer),
+        QStringLiteral("LiteMark-Setup-%1-win7.exe").arg(nextVer),
+        QStringLiteral("LiteMark-%1-arm64-release.apk").arg(nextVer)
     };
 
     // assetMode: 0=正常 API url + 有效 digest；1=无 digest 但有 SHA256SUMS；2=无 digest 无 SHA256SUMS；
     // 3=digest 故意错误；4=资产指向跨 host 302 跳转；5=资产跳转到含内嵌密码的非法 URL。
     auto makeReleaseForMode = [&](int assetMode, const QString &tag) -> QByteArray {
         QJsonArray assets;
-        for (const QString &name : assetNames) {
+        QStringList namesToUse = assetNames;
+        if (assetMode == 6) {
+            // 只放一个“不属于当前平台/档位”的安装包，验证不会回退选错平台。
+#ifdef Q_OS_ANDROID
+            namesToUse = QStringList{ assetNames.value(0) };
+#elif defined(Q_OS_WIN)
+#  if defined(LITEMARK_QT_MAJOR) && LITEMARK_QT_MAJOR == 5
+            namesToUse = QStringList{ assetNames.value(0) };
+#  else
+            namesToUse = QStringList{ assetNames.value(1) };
+#  endif
+#else
+            namesToUse = QStringList{ assetNames.value(0) };
+#endif
+        }
+        for (const QString &name : namesToUse) {
             QJsonObject asset;
             asset.insert(QStringLiteral("name"), name);
             asset.insert(QStringLiteral("size"), downloadPayload.size());
@@ -3238,7 +3372,7 @@ int runUpdateTest()
             }
             asset.insert(QStringLiteral("browser_download_url"), browserUrl);
             asset.insert(QStringLiteral("url"), apiUrl);
-            if (assetMode == 0 || assetMode == 4 || assetMode == 5) {
+            if (assetMode == 0 || assetMode == 4 || assetMode == 5 || assetMode == 6) {
                 asset.insert(QStringLiteral("digest"), QStringLiteral("sha256:") + payloadSha);
             } else if (assetMode == 3) {
                 asset.insert(QStringLiteral("digest"),
@@ -3259,7 +3393,19 @@ int runUpdateTest()
         QJsonObject release;
         release.insert(QStringLiteral("tag_name"), tag);
         release.insert(QStringLiteral("name"), tag);
-        release.insert(QStringLiteral("body"), QStringLiteral("- 测试更新说明\n- 下载链路自检"));
+        const QString body = QStringLiteral(
+                "## LiteMark v%1\n\n"
+                "首个正式发布版本：轻量的本地 Markdown 编辑器。\n\n"
+                "### 下载\n"
+                "- Windows 10/11（Qt 6）：%2\n"
+                "- Windows 7（Qt 5.15）：%3\n"
+                "- Android：%4\n"
+                "- 校验：SHA256SUMS.txt\n\n"
+                "### 本版要点\n"
+                "- 测试更新说明\n"
+                "- 校验链路自检\n")
+                .arg(nextVer, assetNames.value(0), assetNames.value(1), assetNames.value(2));
+        release.insert(QStringLiteral("body"), body);
         release.insert(QStringLiteral("assets"), assets);
         return QJsonDocument(release).toJson(QJsonDocument::Compact);
     };
@@ -3321,30 +3467,34 @@ int runUpdateTest()
 
                 if (path.contains("/releases/latest")) {
                     const int m = serverMode.load();
+                    const QString nextTag = QStringLiteral("v") + nextVer;
                     if (m == 1)
                         respond(socket, 200, "application/json",
-                                makeReleaseForMode(0, QStringLiteral("v0.1.0")));
+                                makeReleaseForMode(0, QStringLiteral("v") + curVer));
                     else if (m == 2)
                         respond(socket, 200, "application/json",
-                                makeReleaseForMode(1, QStringLiteral("v0.1.1")));
+                                makeReleaseForMode(1, nextTag));
                     else if (m == 3)
                         respond(socket, 200, "application/json",
-                                makeReleaseForMode(2, QStringLiteral("v0.1.1")));
+                                makeReleaseForMode(2, nextTag));
                     else if (m == 4)
                         respond(socket, 200, "application/json",
-                                makeReleaseForMode(3, QStringLiteral("v0.1.1")));
+                                makeReleaseForMode(3, nextTag));
                     else if (m == 5)
                         respond(socket, 200, "application/json",
-                                makeReleaseForMode(1, QStringLiteral("v0.1.1"))); // 走 BSD SHA256SUMS 分支
+                                makeReleaseForMode(1, nextTag)); // 走 BSD SHA256SUMS 分支
                     else if (m == 6)
                         respond(socket, 200, "application/json",
-                                makeReleaseForMode(4, QStringLiteral("v0.1.1")));
+                                makeReleaseForMode(4, nextTag));
                     else if (m == 7)
                         respond(socket, 200, "application/json",
-                                makeReleaseForMode(5, QStringLiteral("v0.1.1")));
+                                makeReleaseForMode(5, nextTag));
+                    else if (m == 8)
+                        respond(socket, 200, "application/json",
+                                makeReleaseForMode(6, nextTag));
                     else
                         respond(socket, 200, "application/json",
-                                makeReleaseForMode(0, QStringLiteral("v0.1.1")));
+                                makeReleaseForMode(0, nextTag));
                 } else if (path.contains("SHA256SUMS")) {
                     QByteArray body;
                     for (const QString &n : assetNames) {
@@ -3406,7 +3556,7 @@ int runUpdateTest()
 
     UpdateChecker *checker = UpdateChecker::instance();
     const QString oldToken = checker->token();
-    AppSettings::instance()->setUpdateAllowHttpSetting(false);
+    checker->setAllowInsecureHttp(false);
     const QString tempDir = QDir(QDir::tempPath()).absoluteFilePath(
             QStringLiteral("litemark-update-test"));
     QDir(tempDir).removeRecursively();
@@ -3438,9 +3588,19 @@ int runUpdateTest()
     // 场景 0：同 host 携带 token + API 资产地址 + Accept: octet-stream + 内联 digest 校验通过。
     serverMode.store(0);
     check(QStringLiteral("检查到新版本"),
-          waitChecked(true) && checker->latestVersion() == QLatin1String("0.1.1"),
+          waitChecked(true) && checker->latestVersion() == nextVer,
           checker->statusMessage());
-    check(QStringLiteral("Release 说明"), checker->releaseNotes().contains(QStringLiteral("测试更新说明")));
+    const QString notes = checker->releaseNotes();
+    check(QStringLiteral("Release 说明仅保留版本要点"),
+          notes.contains(QStringLiteral("测试更新说明"))
+                  && notes.contains(QStringLiteral("轻量的本地 Markdown 编辑器"))
+                  && !notes.contains(QStringLiteral("首个正式发布版本"))
+                  && !notes.contains(QStringLiteral("LiteMark v"))
+                  && !notes.contains(QStringLiteral("### 下载"))
+                  && !notes.contains(QStringLiteral("LiteMark-Setup"))
+                  && !notes.contains(QStringLiteral("SHA256SUMS"))
+                  && !notes.contains(QStringLiteral("桌面与安卓同一套代码")),
+          notes);
     check(QStringLiteral("API 请求同 host 携带 token"),
           logAuth(findLog(QStringLiteral("/releases/latest"))) == QLatin1String("token secret-token-abc"));
 
@@ -3580,6 +3740,14 @@ int runUpdateTest()
         check(QStringLiteral("拒绝含内嵌凭据的重定向目标"), false, checker->statusMessage());
     }
 
+    // 场景 8：Release 只有其他平台/档位的安装包 -> 不回退，直接报告当前平台无匹配包。
+    serverMode.store(8);
+    const bool mismatchChecked = waitChecked(true);
+    check(QStringLiteral("其他平台安装包不回退"),
+          mismatchChecked && !checker->canDownload() && checker->assetName().isEmpty()
+                  && checker->statusMessage().contains(QStringLiteral("没有匹配的安装包")),
+          checker->statusMessage());
+
     // 明文 HTTP 非本机仓库：未开 allowHttp 开关时直接拒绝（不同步发请求）。
     checker->setToken(oldToken);
     checker->setRepositoryOverride(QStringLiteral("http://203.0.113.10:8080/owner/LiteMark"));
@@ -3592,7 +3760,7 @@ int runUpdateTest()
     checker->setRepositoryOverride(QString());
     checker->setDownloadDirOverride(QString());
     checker->setToken(oldToken);
-    AppSettings::instance()->setUpdateAllowHttpSetting(false);
+    checker->setAllowInsecureHttp(false);
     QDir(tempDir).removeRecursively();
     server.close();
 
@@ -3929,8 +4097,97 @@ flowchart LR
           "er", [](const MermaidDiagram &d) {
               return d.m_nodes.size() == 3 && d.m_edges.size() == 3
                      && d.m_nodes.at(0).detail.size() == 1
-                     && d.m_edges.at(0).head == MermaidDiagram::HeadCrow
+                     && d.m_edges.at(0).erHeadCode == 4 && d.m_edges.at(0).erTailCode == 1
+                     && d.m_edges.at(2).erHeadCode == 3 && d.m_edges.at(2).erTailCode == 3
                      && d.m_edges.at(2).style == MermaidDiagram::EdgeDotted;
+          });
+
+    addOk("erDiagram 八种基数两端组合/实体名含o",
+          QString::fromUtf8(R"MD(erDiagram
+  A ||--o{ B : r1
+  C |o--o| D : r2
+  E }|--|{ F : r3
+  G }o--o{ H : r4
+  PRODUCT ||--o{ ORDER : has
+  ORDER }o..o| USER : owned_by
+  PRODUCT {
+    string name
+  }
+)MD"),
+          "er", [](const MermaidDiagram &d) {
+              if (d.m_nodes.size() != 11 || d.m_edges.size() != 6
+                  || d.m_nodes.at(8).label != QLatin1String("PRODUCT"))
+                  return false;
+              return d.m_edges.at(0).erTailCode == 1 && d.m_edges.at(0).erHeadCode == 4
+                  && d.m_edges.at(1).erTailCode == 2 && d.m_edges.at(1).erHeadCode == 2
+                  && d.m_edges.at(2).erTailCode == 3 && d.m_edges.at(2).erHeadCode == 3
+                  && d.m_edges.at(3).erTailCode == 4 && d.m_edges.at(3).erHeadCode == 4
+                  && d.m_edges.at(4).erTailCode == 1 && d.m_edges.at(4).erHeadCode == 4
+                  && d.m_edges.at(5).erTailCode == 4 && d.m_edges.at(5).erHeadCode == 2
+                  && d.m_edges.at(5).style == MermaidDiagram::EdgeDotted;
+          });
+
+    // ER 基数符号（|| / |o / |{ / o{）最长占位约 34px，全部按「端点沿轴向后退 d 像素」定位；
+    // 斜向 S 曲线若在端点附近就拐弯，符号会脱离连线（竖线悬空、乌鸦脚只剩两条腿）。
+    // 这里逐条检查：任一 ER 连线在两端基数符号所占的长度范围内都必须严格沿轴向（不横向偏移、不斜切）。
+    addOk("erDiagram 曲线两端符号区保持轴向直线",
+          QString::fromUtf8(R"MD(erDiagram
+  CUSTOMER ||--o{ ORDER : places
+  PRODUCT |o--o{ REVIEW : has
+  EMPLOYEE }|..|| DEPARTMENT : works in
+  ORDER ||--|{ LINE_ITEM : contains
+)MD"),
+          "er", [](const MermaidDiagram &d) {
+              if (d.m_edges.size() != 4)
+                  return false;
+              // 各基数符号最外缘离框的距离：|| 15、|o 28.5、|{ 25、o{ 33.5
+              auto reach = [](int erCode) {
+                  switch (erCode) {
+                  case 1: return 15.0;
+                  case 2: return 28.5;
+                  case 3: return 25.0;
+                  case 4: return 33.5;
+                  default: return 0.0;
+                  }
+              };
+              bool hasCurve = false;
+              for (const auto &e : d.m_edges) {
+                  if (e.erHeadCode == 0 || e.erTailCode == 0)
+                      return false;
+                  const qreal total = e.path.length();
+                  const qreal ds = reach(e.erTailCode);
+                  const qreal de = reach(e.erHeadCode);
+                  if (total < ds + de + 12.0)
+                      return false;
+                  // 尾端（源框）：沿路径从起点量 ds 弧长，应落在 tailTip - tailDir * ds 上（无横向偏移）
+                  if (ds > 0) {
+                      const QPointF ps = e.path.pointAtPercent(ds / total);
+                      const QPointF as = e.tailTip - e.tailDir * ds;
+                      const qreal perpS = qAbs((ps.x() - as.x()) * (-e.tailDir.y()) + (ps.y() - as.y()) * e.tailDir.x());
+                      if (perpS > 0.75 || qAbs(ps.x() - as.x()) + qAbs(ps.y() - as.y()) > 1.5)
+                          return false;
+                      // 起点切线必须背离源框（与指向框内的 tailDir 相反）
+                      const QPointF tanS = e.path.pointAtPercent(1.5 / total) - e.path.pointAtPercent(0.0);
+                      if (tanS.x() * e.tailDir.x() + tanS.y() * e.tailDir.y() > -1e-3)
+                          return false;
+                  }
+                  // 主端（目标框）：从路径终点倒量 de 弧长，应落在 tip - dir * de 上
+                  if (de > 0) {
+                      const QPointF pe = e.path.pointAtPercent(1.0 - de / total);
+                      const QPointF ae = e.tip - e.dir * de;
+                      const qreal perpE = qAbs((pe.x() - ae.x()) * (-e.dir.y()) + (pe.y() - ae.y()) * e.dir.x());
+                      if (perpE > 0.75 || qAbs(pe.x() - ae.x()) + qAbs(pe.y() - ae.y()) > 1.5)
+                          return false;
+                      // 终点切线必须朝向目标框（与指向框内的 dir 同向）
+                      const QPointF tanE = e.path.pointAtPercent(1.0) - e.path.pointAtPercent(1.0 - 1.5 / total);
+                      if (tanE.x() * e.dir.x() + tanE.y() * e.dir.y() < 1e-3)
+                          return false;
+                  }
+                  const QRectF br = e.path.boundingRect();
+                  if (br.width() > 1.0 && br.height() > 1.0)
+                      hasCurve = true;
+              }
+              return hasCurve; // 用例里至少有一条斜向 S 曲线被真正检查到
           });
 
     addOk("pie 标题/数据/图例",
@@ -4717,11 +4974,330 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
             QMetaObject::invokeMethod(root, "openSettings");
         });
     }
-    if (qEnvironmentVariableIsSet("LITEMARK_SMOKE_UPDATE")) {
+    // 应用内更新完整流程回归（顶栏胶囊 + 后台下载 + 安装确认）：
+    // 1) 后台检测到新版本：只出现顶栏「更新」胶囊，不自动弹窗；点 × 关闭提示后胶囊消失且不重弹；
+    // 2) 点击胶囊弹出「介绍新版本」窗口（稍后 / 立即更新）；点「立即更新」后窗口关闭并转入后台下载；
+    // 3) 主源后台下载失败：不弹错误窗，进入 interrupted 状态并弹出一次「切换备用源」确认框；
+    // 4) 后台下载完成并通过 SHA-256：再次点击胶囊弹出「重启更新」确认窗，确认前不拉起安装器，点「稍后」保留胶囊。
+    if (qEnvironmentVariableIsSet("LITEMARK_UPDATE_FLOW_TEST")
+        || qEnvironmentVariableIsSet("LITEMARK_UPDATE_CANCEL_TEST")) {
         QTimer::singleShot(1200, root, [root] {
-            QObject *sheet = root->findChild<QObject *>(QStringLiteral("settingsSheet"));
-            if (sheet)
-                QMetaObject::invokeMethod(sheet, "checkUpdate");
+            auto *updDlg = root->findChild<QObject *>(QStringLiteral("updateDialog"));
+            auto *pill = root->findChild<QObject *>(QStringLiteral("updatePill"));
+            if (!updDlg || !pill) {
+                std::fprintf(stderr, "update-flow-test: missing ui objects FAIL\n");
+                return;
+            }
+
+            QTcpServer *srv = new QTcpServer(root);
+            // 构造真实可校验的固定内容包
+            QByteArray payload;
+            payload.reserve(256 * 1024);
+            for (int i = 0; i < 4096; ++i)
+                payload.append(QByteArray("LiteMark-update-payload-0123456789abcdef\n", 40));
+            const QByteArray digestHex = QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex();
+
+            struct SrvCtx { int mode = 1; }; // 1 = good package, 2 = HTTP 403
+            auto ctx = std::make_shared<SrvCtx>();
+            if (!srv->listen(QHostAddress::LocalHost, 0)) {
+                std::fprintf(stderr, "update-flow-test: listen failed FAIL\n");
+                return;
+            }
+            const QString baseUrl = QStringLiteral("http://127.0.0.1:%1").arg(srv->serverPort());
+            const QString tempDir = QDir(QDir::tempPath()).absoluteFilePath(QStringLiteral("litemark-update-flow-test"));
+            QDir(tempDir).removeRecursively();
+            QDir().mkpath(tempDir);
+
+            QObject::connect(srv, &QTcpServer::newConnection, srv, [srv, ctx, payload, digestHex] {
+                while (srv->hasPendingConnections()) {
+                    QTcpSocket *sock = srv->nextPendingConnection();
+                    sock->setProperty("handled", false);
+                    QObject::connect(sock, &QTcpSocket::disconnected, sock, &QObject::deleteLater);
+                    QObject::connect(sock, &QTcpSocket::readyRead, sock, [sock, ctx, payload, digestHex] {
+                        QByteArray req = sock->readAll();
+                        if (sock->property("handled").toBool()) return;
+                        sock->setProperty("handled", true);
+                        QString path;
+                        for (const QByteArray &line : req.split('\n')) {
+                            if (line.startsWith("GET ")) { path = QString::fromUtf8(line.mid(4).split(' ').first()); break; }
+                        }
+                        if (path.contains(QStringLiteral("releases/latest"))) {
+                            const QString base = QStringLiteral("http://127.0.0.1:%1").arg(sock->localPort());
+#if defined(LITEMARK_QT_MAJOR) && LITEMARK_QT_MAJOR == 5
+                            const QString assetFile = QStringLiteral("LiteMark-Setup-9.9.9-win7.exe");
+#else
+                            const QString assetFile = QStringLiteral("LiteMark-Setup-9.9.9.exe");
+#endif
+                            QByteArray json = QStringLiteral(
+                                    "{\"tag_name\":\"v9.9.9\",\"name\":\"v9.9.9\",\"body\":\"## 测试版本\\n- 新功能说明\","
+                                    "\"assets\":[{\"name\":\"%2\","
+                                    "\"browser_download_url\":\"%1/pkg/%2\","
+                                    "\"url\":\"%1/pkg/%2\",\"size\":%3,"
+                                    "\"digest\":\"sha256:%4\"}]}")
+                                    .arg(base, assetFile).arg(payload.size()).arg(QString::fromLatin1(digestHex)).toUtf8();
+                            sock->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                                        + QByteArray::number(json.size()) + "\r\nConnection: close\r\n\r\n" + json);
+                        } else if (ctx->mode == 2) {
+                            sock->write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                        } else {
+                            sock->write(QByteArray("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: ")
+                                        + QByteArray::number(payload.size())
+                                        + "\r\nConnection: close\r\n\r\n" + payload);
+                        }
+                        sock->flush();
+                        sock->disconnectFromHost();
+                    });
+                }
+            });
+
+            UpdateChecker *checker = UpdateChecker::instance();
+            checker->setRepositoryOverride(baseUrl + QStringLiteral("/owner/LiteMark"));
+            checker->setDownloadDirOverride(tempDir);
+            checker->setAllowInsecureHttp(true);
+            // 静音关窗：测试只验证确认弹窗状态，不真的退出进程
+            auto clickBtn = [](QObject *dlg, const char *objName) {
+                QObject *b = dlg ? dlg->findChild<QObject *>(QLatin1String(objName)) : nullptr;
+                return b ? QMetaObject::invokeMethod(b, "clicked") : false;
+            };
+
+            QMetaObject::invokeMethod(checker, "checkForUpdates");
+            // Step 1: auto check done -> pill visible, no dialog auto-open
+            QTimer::singleShot(900, root, [root, checker, updDlg, pill, clickBtn, ctx] {
+                const bool pillShown = pill->property("visible").toBool()
+                        && qobject_cast<QQuickItem *>(pill)->parentItem() && qobject_cast<QQuickItem *>(pill)->parentItem()->property("visible").toBool();
+                const bool noAutoDialog = !updDlg->property("opened").toBool();
+                // Click × (the close button inside updateGroup)
+                QObject *grp = root->findChild<QObject *>(QStringLiteral("updateGroup"));
+                bool clickedX = false;
+                if (grp) {
+                    for (QObject *c : grp->findChildren<QObject *>()) {
+                        if (QLatin1String(c->metaObject()->className()).startsWith(QLatin1String("IconBtn"))) {
+                            clickedX = QMetaObject::invokeMethod(c, "clicked");
+                            break;
+                        }
+                    }
+                }
+                QCoreApplication::processEvents();
+                const bool pillHiddenAfterX = !grp->property("visible").toBool();
+                const bool dismissedFlag = root->property("updateBannerDismissed").toBool();
+
+                // Reset banner for Step 2, click pill -> intro dialog
+                root->setProperty("updateBannerDismissed", false);
+                QCoreApplication::processEvents();
+                const bool pillBack = grp->property("visible").toBool();
+                QMetaObject::invokeMethod(pill, "clicked");
+                QCoreApplication::processEvents();
+                const bool introOpened = updDlg->property("opened").toBool()
+                        && updDlg->property("viewMode").toString() == QLatin1String("intro");
+
+                const bool clickedLaterOk = clickBtn(updDlg, "updateDownloadBtn");
+                QCoreApplication::processEvents();
+                const bool dlgClosedForBg = !updDlg->property("opened").toBool();
+                const bool startedDownload = checker->downloading();
+
+                QTimer::singleShot(1200, root, [root, checker, updDlg, pill, clickBtn, grp, pillShown, noAutoDialog, clickedX, pillHiddenAfterX, dismissedFlag, pillBack, introOpened, clickedLaterOk, dlgClosedForBg, startedDownload, ctx] {
+                    bool labelIsInstall = false;
+                    for (QObject *t : pill->findChildren<QObject *>()) {
+                        if (t->metaObject()->indexOfProperty("text") >= 0
+                            && t->property("text").toString() == QLatin1String("安装"))
+                            labelIsInstall = true;
+                    }
+                    const bool readyOk = checker->readyToInstall() && !checker->downloading() && labelIsInstall;
+                    // After clicking update (downloading/ready), the X dismiss button must NOT be visible:
+                    QObject *xBtnObj = nullptr;
+                    for (QObject *c : grp->findChildren<QObject *>()) {
+                        if (QLatin1String(c->metaObject()->className()).startsWith(QLatin1String("IconBtn"))) {
+                            xBtnObj = c->parent(); // the wrapper Item holding visible property
+                            break;
+                        }
+                    }
+                    const bool xHiddenAfterUpdate = xBtnObj ? !xBtnObj->property("visible").toBool() : false;
+                    // Click pill when ready -> confirm dialog
+                    QMetaObject::invokeMethod(pill, "clicked");
+                    QCoreApplication::processEvents();
+                    const bool confirmOpened = updDlg->property("opened").toBool()
+                            && updDlg->property("viewMode").toString() == QLatin1String("confirm");
+                    // Click 稍后: must NOT start installer, dialog closes, pill stays
+                    const bool clickedLater = clickBtn(updDlg, "updateLaterBtn");
+                    QCoreApplication::processEvents();
+                    const bool stillReady = checker->readyToInstall()
+                            && !updDlg->property("opened").toBool()
+                            && grp->property("visible").toBool();
+                    const bool okMain = pillShown && noAutoDialog && clickedX && pillHiddenAfterX
+                                        && dismissedFlag && pillBack && introOpened
+                                        && clickedLaterOk && dlgClosedForBg && startedDownload
+                                        && readyOk && confirmOpened && clickedLater && stillReady
+                                        && xHiddenAfterUpdate;
+                    std::fprintf(stderr,
+                                 "update-flow main: pillShown=%d noAutoDlg=%d xClose=%d(%d,flag=%d) pillBack=%d intro=%d "
+                                 "startDl=%d(%d closed=%d) ready=%d confirm=%d laterKeep=%d(%d,%d) -> %s\n",
+                                 pillShown, noAutoDialog, clickedX, pillHiddenAfterX, dismissedFlag,
+                                 pillBack, introOpened, clickedLaterOk, dlgClosedForBg, startedDownload,
+                                 readyOk, confirmOpened, clickedLater, stillReady, stillReady, okMain ? "ok" : "FAIL");
+
+                    // Step 3: GitHub 源下载中断 / 失败（后台未开弹窗）：不弹「下载失败」错误框，
+                    // 进入 interrupted 状态，弹出「切换备用源」确认框。
+                    checker->setMirrorRepositoryOverride(checker->repositoryUrl()); // 启用可切源状态
+                    ctx->mode = 1;
+                    QMetaObject::invokeMethod(checker, "checkForUpdates");
+                    QTimer::singleShot(900, root, [checker, ctx, updDlg, pill, okMain, root] {
+                        root->setProperty("updateBannerDismissed", false);
+                        ctx->mode = 2; // next package request returns 403 -> primary fails without error dialog
+                        QMetaObject::invokeMethod(pill, "clicked");
+                        QCoreApplication::processEvents();
+                        const bool c = QMetaObject::invokeMethod(updDlg->findChild<QObject *>("updateDownloadBtn"), "clicked");
+                        (void)c;
+                        QTimer::singleShot(1500, root, [root, updDlg, okMain, ctx, checker] {
+                            auto *mirrorDlg = root->findChild<QObject *>(QStringLiteral("switchMirrorDialog"));
+                            const bool noFailErrDlg = !updDlg->property("opened").toBool(); // 主源失败不弹错误窗（中断确认框除外）
+                            const bool hasInterruptPrompt = checker->downloadInterrupted()
+                                    && mirrorDlg && mirrorDlg->property("opened").toBool();
+                            std::fprintf(stderr, "update-flow primary-fail: noErrDlg=%d interruptPrompt=%d -> %s\n",
+                                         noFailErrDlg, hasInterruptPrompt,
+                                         (noFailErrDlg && hasInterruptPrompt) ? "ok" : "FAIL");
+                            std::fprintf(stderr, "update-flow-test: %s\n",
+                                         (okMain && noFailErrDlg && hasInterruptPrompt) ? "ok" : "FAIL");
+                            checker->cancelDownload();
+                            checker->setRepositoryOverride(QString());
+                            checker->setMirrorRepositoryOverride(QString());
+                            checker->setDownloadDirOverride(QString());
+                            checker->setAllowInsecureHttp(false);
+                            QDir(QDir::tempPath() + QStringLiteral("/litemark-update-flow-test")).removeRecursively();
+                            (void)ctx;
+                        });
+                    });
+                });
+            });
+        });
+    }
+    // 备用源切换 + 断点续传 + 主源中断不弹错误框 + 下载速度属性自测（全本地 mock）：
+    if (qEnvironmentVariableIsSet("LITEMARK_UPDATE_MIRROR_TEST")) {
+        QTimer::singleShot(1200, root, [root] {
+            QByteArray fullData;
+            for (int i = 0; i < 2000; ++i)
+                fullData.append("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm\n");
+            const QByteArray shaHex = QCryptographicHash::hash(fullData, QCryptographicHash::Sha256).toHex();
+            const qint64 totalSize = fullData.size();
+
+            QTcpServer *srv = new QTcpServer(root);
+            struct Ctx { QList<QByteArray> ranges; };
+            auto ctx = std::make_shared<Ctx>();
+            if (!srv->listen(QHostAddress::LocalHost, 0)) { return; }
+            const QString baseUrl = QStringLiteral("http://127.0.0.1:%1").arg(srv->serverPort());
+            const QString gcBase = baseUrl + QStringLiteral("/gc/m/LiteMark");
+            QObject::connect(srv, &QTcpServer::newConnection, srv, [srv, ctx, fullData, shaHex, totalSize] {
+                while (srv->hasPendingConnections()) {
+                    QTcpSocket *sock = srv->nextPendingConnection();
+                    sock->setProperty("done", false);
+                    QObject::connect(sock, &QTcpSocket::disconnected, sock, &QObject::deleteLater);
+                    QObject::connect(sock, &QTcpSocket::readyRead, sock, [sock, ctx, fullData, shaHex, totalSize] {
+                        QByteArray req = sock->readAll();
+                        if (sock->property("done").toBool()) return;
+                        sock->setProperty("done", true);
+                        QString path;
+                        QByteArray rangeHdr;
+                        for (QByteArray line : req.split('\n')) {
+                            line = line.trimmed();
+                            if (line.startsWith("GET ")) path = QString::fromUtf8(line.mid(4).split(' ').first());
+                            if (line.toLower().startsWith("range:")) rangeHdr = line.mid(6).trimmed();
+                        }
+                        if (path.contains(QStringLiteral("releases/latest"))) {
+#if defined(LITEMARK_QT_MAJOR) && LITEMARK_QT_MAJOR == 5
+                            const QString fn = QStringLiteral("LiteMark-Setup-9.9.9-win7.exe");
+#else
+                            const QString fn = QStringLiteral("LiteMark-Setup-9.9.9.exe");
+#endif
+                            const QString jstr = QStringLiteral(
+                                    "{\"tag_name\":\"v9.9.9\",\"body\":\"test\",\"assets\":[{\"name\":\"%1\",\"browser_download_url\":\"http://127.0.0.1:%2/gh/pkg/%1\",\"size\":%3,\"digest\":\"sha256:%4\"}]}")
+                                    .arg(fn, QString::number(sock->localPort())).arg(totalSize).arg(QString::fromLatin1(shaHex));
+                            const QByteArray j = jstr.toUtf8();
+                            sock->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                                        + QByteArray::number(j.size()) + "\r\nConnection: close\r\n\r\n" + j);
+                        } else if (path.contains(QStringLiteral("/gh/pkg/"))) {
+                            ctx->ranges.append(QByteArray("GH:") + rangeHdr);
+                            sock->write(QByteArray("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: ")
+                                        + QByteArray::number(totalSize) + "\r\nConnection: close\r\n\r\n" + fullData.left(20480));
+                            sock->flush();
+                            QTimer::singleShot(200, sock, [sock] { sock->disconnectFromHost(); });
+                            return;
+                        } else if (path.endsWith(QStringLiteral("SHA256SUMS.txt"))) {
+                            QByteArray body;
+#if defined(LITEMARK_QT_MAJOR) && LITEMARK_QT_MAJOR == 5
+                            body = shaHex + "  LiteMark-Setup-9.9.9-win7.exe\n";
+#else
+                            body = shaHex + "  LiteMark-Setup-9.9.9.exe\n";
+#endif
+                            sock->write(QByteArray("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ")
+                                        + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+                        } else if (path.contains(QStringLiteral("/releases/download/"))) {
+                            qint64 start = 0;
+                            if (rangeHdr.startsWith("bytes="))
+                                start = QString::fromLatin1(rangeHdr.mid(6)).split('-').first().toLongLong();
+                            ctx->ranges.append(QByteArray("GC:") + QByteArray::number(start));
+                            // Deliberately return full 200 ignoring Range: verifies metaDataChanged truncation works.
+                            QByteArray body = fullData;
+                            QByteArray hdr = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: "
+                                    + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n";
+                            sock->write(hdr + body);
+                        } else {
+                            sock->write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                        }
+                        sock->flush();
+                        sock->disconnectFromHost();
+                    });
+                }
+            });
+
+            UpdateChecker *checker = UpdateChecker::instance();
+            checker->setRepositoryOverride(baseUrl + QStringLiteral("/gh/o/LiteMark"));
+            checker->setMirrorRepositoryOverride(gcBase);
+            checker->setDownloadDirOverride(QDir::tempPath() + QStringLiteral("/lmirror-test"));
+            checker->setAllowInsecureHttp(true);
+            QDir(QDir::tempPath() + QStringLiteral("/lmirror-test")).removeRecursively();
+
+            QMetaObject::invokeMethod(checker, "checkForUpdates");
+            QTimer::singleShot(800, root, [root, checker, ctx] {
+                checker->downloadUpdate();
+                auto *t = new QTimer(root);
+                t->setInterval(120);
+                auto elapsed = std::make_shared<int>(0);
+                QObject::connect(t, &QTimer::timeout, root, [t, root, checker, ctx, elapsed] {
+                    *elapsed += 120;
+                    if (checker->downloading() && *elapsed < 5000)
+                        return;
+                    t->stop();
+                    const bool interruptedOk = !checker->downloading() && checker->downloadInterrupted();
+                    const bool statusNotFail = !checker->statusMessage().contains(QStringLiteral("下载失败"));
+                    checker->downloadFromMirror(true);
+                    auto *t2 = new QTimer(root);
+                    t2->setInterval(100);
+                    auto el2 = std::make_shared<int>(0);
+                    QObject::connect(t2, &QTimer::timeout, root, [t2, root, checker, ctx, el2, interruptedOk, statusNotFail] {
+                        *el2 += 100;
+                        if (!checker->readyToInstall() && !checker->statusMessage().contains(QStringLiteral("下载失败")) && *el2 < 6000)
+                            return;
+                        t2->stop();
+                        QTimer::singleShot(200, root, [checker, ctx, interruptedOk, statusNotFail] {
+                            bool gcTried = false;
+                            for (const QByteArray &r : ctx->ranges)
+                                if (r.startsWith("GC:")) gcTried = true;
+                            const bool readyOk = checker->readyToInstall();
+                            const bool ok = interruptedOk && statusNotFail && readyOk && gcTried;
+                            std::fprintf(stderr, "mirror-test: interrupt=%d statusClean=%d gcTried=%d ready=%d status=%s -> %s\n",
+                                         interruptedOk, statusNotFail, gcTried, readyOk,
+                                         checker->statusMessage().toUtf8().constData(), ok ? "PASS" : "FAIL");
+                            std::fprintf(stderr, "update-mirror-test: %s\n", ok ? "ok" : "FAIL");
+                            checker->setRepositoryOverride(QString());
+                            checker->setMirrorRepositoryOverride(QString());
+                            checker->setDownloadDirOverride(QString());
+                            checker->setAllowInsecureHttp(false);
+                            QDir(QDir::tempPath() + QStringLiteral("/lmirror-test")).removeRecursively();
+                        });
+                    });
+                    t2->start();
+                });
+                t->start();
+            });
         });
     }
     if (qEnvironmentVariableIsSet("LITEMARK_SMOKE_DIALOG")) {
@@ -6602,6 +7178,9 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
     if (qEnvironmentVariableIsSet("LITEMARK_IME_SELECT_TEST") && waitMs < 3000)
         waitMs = 3000;
     // 文末输入（IME 提交）：1.6s 起跑 + 0.5s 落位 + 拖到底 + 逐字提交采样
+    if ((qEnvironmentVariableIsSet("LITEMARK_UPDATE_CANCEL_TEST")
+         || qEnvironmentVariableIsSet("LITEMARK_UPDATE_FLOW_TEST")) && waitMs < 10000)
+        waitMs = 10000;
     if (qEnvironmentVariableIsSet("LITEMARK_IME_END_TEST") && waitMs < 12000)
         waitMs = 12000;
     // 钉底命中回归：1.4s 起跑 + 滚到底 + 0.9s 落帧后逐点核对
@@ -6616,6 +7195,8 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
     // 外部改动：1.5s 起跑 + 写盘 + 去抖 400ms + 采样
     if (qEnvironmentVariableIsSet("LITEMARK_EXT_CHANGE_TEST") && waitMs < 5000)
         waitMs = 5000;
+    if (qEnvironmentVariableIsSet("LITEMARK_EXT_RELOAD_UI_TEST") && waitMs < 8000)
+        waitMs = 8000;
     // 剪贴板自检：1GB 文件打开约 6s，再加全选 / 复制 / 读回
     if (qEnvironmentVariableIsSet("LITEMARK_CLIP_TEST") && waitMs < 15000)
         waitMs = 15000;
@@ -6635,7 +7216,7 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
     // 光标唯一性：1.2s 新建 + 0.4s + 0.5s 输入 + 0.3s 定位 + 两段各 1.5s 采样 + 0.2s
     if (qEnvironmentVariableIsSet("LITEMARK_CARET_TEST") && waitMs < 8000)
         waitMs = 8000;
-    // 编辑菜单 / 设置面板逐项自检：起步 1s + 约 60 步 × 100ms（含自动保存 2.6s）
+    // 编辑菜单 / 设置面板逐项自检：起步 1s + 约 60 步 × 100ms（纯内存切换，不写当前文档）
     if ((qEnvironmentVariableIsSet("LITEMARK_EDIT_MENU_TEST")
          || qEnvironmentVariableIsSet("LITEMARK_SETTINGS_TEST")) && waitMs < 16000)
         waitMs = 16000;
@@ -9042,6 +9623,8 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
                     s->setPagePadTop(v);
                 else if (k == QLatin1String("padBottom"))
                     s->setPagePadBottom(v);
+                else if (k == QLatin1String("autoSaveSeconds"))
+                    s->setAutoSaveSeconds(v);
             }
             std::fprintf(stderr, "smoke-apply: %s\n", qPrintable(spec));
         });
@@ -10908,6 +11491,290 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
         });
     }
 
+    // 外部改动确认框「重新加载」界面级回归：上面只验了 Document::reload() 的正文，
+    // 这里把整条用户路径走一遍 —— 外部写盘 → 弹确认框 → 点「重新加载」按钮 →
+    // Document 与编辑区行模型都必须换成新内容。
+    // LITEMARK_EXT_RELOAD_UI_MODE 选场景：
+    //   plain / rename / twowrites / latewrite / modified / round2 / retain
+    if (qEnvironmentVariableIsSet("LITEMARK_EXT_RELOAD_UI_TEST")
+            && !qEnvironmentVariableIsSet("LITEMARK_EXT_RELOAD_UI_SHOT")) {
+        const QString extPath = qEnvironmentVariable("LITEMARK_EXT_RELOAD_UI_TEST");
+        const QString mode = qEnvironmentVariable("LITEMARK_EXT_RELOAD_UI_MODE",
+                                                  "plain").trimmed().toLower();
+        auto writeText = [](const QString &path, const QString &text, bool renameMode) -> bool {
+            if (!renameMode) {
+                QFile f(path);
+                if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+                    return false;
+                f.write(text.toUtf8());
+                f.close();
+                f.setFileTime(QDateTime::currentDateTime().addSecs(5),
+                              QFileDevice::FileModificationTime);
+                return true;
+            }
+            const QString tmp = path + QStringLiteral(".lmtmp");
+            {
+                QFile f(tmp);
+                if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+                    return false;
+                f.write(text.toUtf8());
+                f.close();
+            }
+            QFile::remove(path);
+            if (!QFile::rename(tmp, path))
+                return false;
+            QFile g(path);
+            if (g.open(QIODevice::ReadOnly))
+                g.setFileTime(QDateTime::currentDateTime().addSecs(5),
+                              QFileDevice::FileModificationTime);
+            return true;
+        };
+        auto dlgOf = [root]() {
+            return root->findChild<QObject *>(QStringLiteral("externalDialog"));
+        };
+        auto modelTextOf = [root]() {
+            QObject *editor = root->property("currentEditor").value<QObject *>();
+            QObject *state = editor ? editor->property("state").value<QObject *>() : nullptr;
+            QObject *model = state ? state->property("doc").value<QObject *>() : nullptr;
+            return model ? model->property("text").toString() : QString();
+        };
+        auto docTextOf = [root]() {
+            QObject *doc = root->property("currentDoc").value<QObject *>();
+            return doc ? doc->property("text").toString() : QString();
+        };
+        auto report = [](const QString &tag, bool dlg, bool docNew, bool modelNew, bool ok) {
+            std::fprintf(stderr,
+                         "ext-reload-ui[%s]: dlg=%d docNew=%d modelNew=%d %s\n",
+                         qPrintable(tag), dlg ? 1 : 0, docNew ? 1 : 0,
+                         modelNew ? 1 : 0, ok ? "ok" : "FAIL");
+        };
+        QTimer::singleShot(1500, root, [=]() {
+            QObject *doc = root->property("currentDoc").value<QObject *>();
+            QObject *editor = root->property("currentEditor").value<QObject *>();
+            if (!doc || !editor || extPath.isEmpty()) {
+                std::fprintf(stderr, "ext-reload-ui: missing doc/editor/path FAIL\n");
+                return;
+            }
+            const QString before = doc->property("text").toString();
+            const QString path = doc->property("filePath").toString();
+            if (path.isEmpty()) {
+                std::fprintf(stderr, "ext-reload-ui: doc has no filePath FAIL\n");
+                return;
+            }
+            const bool renameMode = (mode == QLatin1String("rename"));
+            if (mode == QLatin1String("modified")) {
+                QMetaObject::invokeMethod(editor, "insertText",
+                                          Q_ARG(QVariant, QStringLiteral("用户先打的字")));
+            }
+            if (mode == QLatin1String("autosave")) {
+                // 复现「点了重新加载也没变」的竞态：用户刚在 LiteMark 里敲过字
+                //（modified=true、2 秒自动保存挂起），外部 AI 此时改盘弹框；用户还没点，
+                // 自动保存先把内存里的旧内容写回磁盘 → 再点重新加载读到的还是旧内容。
+                QMetaObject::invokeMethod(editor, "insertText",
+                                          Q_ARG(QVariant, QStringLiteral("用户先打的字")));
+                const QString v1a = doc->property("text").toString()
+                        + QStringLiteral("\n\n外部追加第一版。\n");
+                writeText(path, v1a, false);
+                QTimer::singleShot(900, root, [=]() {
+                    QObject *dlg = dlgOf();
+                    std::fprintf(stderr, "ext-autosave: t=+900ms dialogOpen=%d\n",
+                                 (dlg && dlg->property("opened").toBool()) ? 1 : 0);
+                    QTimer::singleShot(2500, root, [=]() {
+                        bool diskHasExt = false;
+                        {
+                            QFile f(path);
+                            if (f.open(QIODevice::ReadOnly))
+                                diskHasExt = QString::fromUtf8(f.readAll()).contains(
+                                        QStringLiteral("第一版"));
+                        }
+                        std::fprintf(stderr,
+                                     "ext-autosave: after autoSave window diskHasExternal=%d\n",
+                                     diskHasExt ? 1 : 0);
+                        QObject *d = dlgOf();
+                        if (d && d->property("opened").toBool())
+                            QMetaObject::invokeMethod(d, "actionTriggered", Q_ARG(int, 0));
+                        QTimer::singleShot(300, root, [=]() {
+                            const bool dNew = docTextOf().contains(QStringLiteral("第一版"));
+                            const bool mNew = modelTextOf().contains(QStringLiteral("第一版"));
+                            std::fprintf(stderr,
+                                         "ext-autosave: afterReload docNew=%d modelNew=%d %s\n",
+                                         dNew ? 1 : 0, mNew ? 1 : 0,
+                                         (diskHasExt && dNew && mNew) ? "ok" : "FAIL");
+                        });
+                    });
+                });
+                return;
+            }
+            const QString v1 = before + QStringLiteral("\n\n外部追加第一版。\n");
+            const QString v2 = before + QStringLiteral("\n\n外部追加第二版。\n");
+            const bool wrote1 = writeText(path, v1, renameMode);
+            if (!wrote1) {
+                std::fprintf(stderr, "ext-reload-ui: write1 failed FAIL\n");
+                return;
+            }
+            if (mode == QLatin1String("twowrites")) {
+                QTimer::singleShot(150, root, [=]() { writeText(path, v2, false); });
+            }
+            const int checkDelay = (mode == QLatin1String("modified")) ? 1600 : 1200;
+            QTimer::singleShot(checkDelay, root, [=]() {
+                QObject *dlg = dlgOf();
+                const bool dlgOpen = dlg && dlg->property("opened").toBool();
+                const bool stillOld = docTextOf() == before;
+                if (mode == QLatin1String("retain")) {
+                    if (!dlgOpen) {
+                        report(mode, false, false, false, false);
+                        return;
+                    }
+                    QMetaObject::invokeMethod(dlg, "actionTriggered", Q_ARG(int, 1));
+                    QTimer::singleShot(400, root, [=]() {
+                        writeText(path, v2, false);
+                        QTimer::singleShot(1200, root, [=]() {
+                            QObject *dlg2 = dlgOf();
+                            const bool open2 = dlg2 && dlg2->property("opened").toBool();
+                            if (open2) {
+                                QMetaObject::invokeMethod(dlg2, "actionTriggered",
+                                                          Q_ARG(int, 0));
+                            }
+                            const bool dNew = docTextOf().contains(QStringLiteral("第二版"));
+                            const bool mNew = modelTextOf().contains(QStringLiteral("第二版"));
+                            report(QStringLiteral("retain-then-edit"), open2, dNew, mNew,
+                                   open2 && dNew && mNew);
+                        });
+                    });
+                    return;
+                }
+                if (mode == QLatin1String("latewrite")) {
+                    if (!dlgOpen) {
+                        report(mode, false, false, false, false);
+                        return;
+                    }
+                    writeText(path, v2, false);
+                    QTimer::singleShot(600, root, [=]() {
+                        QObject *d = dlgOf();
+                        if (d && d->property("opened").toBool())
+                            QMetaObject::invokeMethod(d, "actionTriggered", Q_ARG(int, 0));
+                        const bool dNew = docTextOf().contains(QStringLiteral("第二版"));
+                        const bool mNew = modelTextOf().contains(QStringLiteral("第二版"));
+                        report(mode, true, dNew, mNew, dNew && mNew);
+                    });
+                    return;
+                }
+                if (!dlgOpen) {
+                    report(mode, false, false, false, false);
+                    return;
+                }
+                QMetaObject::invokeMethod(dlg, "actionTriggered", Q_ARG(int, 0));
+                const QString want = (mode == QLatin1String("twowrites"))
+                        ? QStringLiteral("第二版") : QStringLiteral("第一版");
+                const bool dNew = docTextOf().contains(want);
+                const bool mNew = modelTextOf().contains(want);
+                report(mode, dlgOpen && stillOld, dNew, mNew, dlgOpen && dNew && mNew);
+                if (mode == QLatin1String("round2")) {
+                    QTimer::singleShot(600, root, [=]() {
+                        writeText(path, v2, false);
+                        QTimer::singleShot(1200, root, [=]() {
+                            QObject *d2 = dlgOf();
+                            const bool open2 = d2 && d2->property("opened").toBool();
+                            if (open2)
+                                QMetaObject::invokeMethod(d2, "actionTriggered",
+                                                          Q_ARG(int, 0));
+                            const bool dNew2 = docTextOf().contains(QStringLiteral("第二版"));
+                            const bool mNew2 = modelTextOf().contains(QStringLiteral("第二版"));
+                            report(QStringLiteral("round2"), open2, dNew2, mNew2,
+                                   open2 && dNew2 && mNew2);
+                        });
+                    });
+                }
+            });
+        });
+    }
+
+    // 外部改动重新加载：截屏对照（排查「点重新加载后界面没变」用）。
+    // LITEMARK_EXT_RELOAD_UI_TEST=<md 文件>，LITEMARK_EXT_RELOAD_UI_SHOT=<输出目录>
+    // 输出 before.png（外部改动前）/ dialog.png（弹框时）/ after.png（点重新加载后）。
+    if (qEnvironmentVariableIsSet("LITEMARK_EXT_RELOAD_UI_SHOT")
+            && qEnvironmentVariableIsSet("LITEMARK_EXT_RELOAD_UI_TEST")) {
+        const QString shotDir = qEnvironmentVariable("LITEMARK_EXT_RELOAD_UI_SHOT");
+        auto shot = [root](const QString &name) {
+            auto *window = qobject_cast<QQuickWindow *>(root);
+            if (!window)
+                return;
+            const QImage img = window->grabWindow();
+            if (!img.isNull()) {
+                const QString p = name;
+                img.save(p);
+                std::fprintf(stderr, "ext-shot: saved %s (%dx%d)\n", qPrintable(p),
+                             img.width(), img.height());
+            } else {
+                std::fprintf(stderr, "ext-shot: null grab for %s\n", qPrintable(name));
+            }
+        };
+        QTimer::singleShot(1800, root, [=]() {
+            QObject *doc = root->property("currentDoc").value<QObject *>();
+            if (!doc) {
+                std::fprintf(stderr, "ext-shot: no doc FAIL\n");
+                return;
+            }
+            const QString path = doc->property("filePath").toString();
+            const QString before = doc->property("text").toString();
+            shot(shotDir + QStringLiteral("/before.png"));
+            const QString v1 = QStringLiteral("【外部改动标记 AFTER_RELOAD_MARK：这是重新加载后应出现的新内容】\n\n")
+                    + before
+                    + QStringLiteral("\n\n## 外部改动标记 AFTER_RELOAD_MARK\n\n"
+                                     "这是重新加载之后应该出现的新内容 XXXXXX。\n");
+            auto t0 = std::make_shared<QElapsedTimer>();
+            t0->start();
+            auto *poll = new QTimer(root);
+            poll->setInterval(120);
+            QObject::connect(poll, &QTimer::timeout, root, [root, doc, poll, t0]() {
+                QObject *dlg = root->findChild<QObject *>(QStringLiteral("externalDialog"));
+                const bool hasNew = doc->property("text").toString().contains(
+                        QStringLiteral("AFTER_RELOAD_MARK"));
+                std::fprintf(stderr, "ext-poll t=%lld dlgVis=%d docNew=%d extDoc=%d\n",
+                             (long long)t0->elapsed(),
+                             (dlg && dlg->property("visible").toBool()) ? 1 : 0,
+                             hasNew ? 1 : 0,
+                             root->property("externalDoc").value<QObject *>() ? 1 : 0);
+                if (t0->elapsed() > 5200)
+                    poll->deleteLater();
+            });
+            poll->start();
+            {
+                QFile f(path);
+                if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                    f.write(v1.toUtf8());
+                    f.close();
+                    f.setFileTime(QDateTime::currentDateTime().addSecs(5),
+                                  QFileDevice::FileModificationTime);
+                }
+            }
+            QTimer::singleShot(1400, root, [=]() {
+                shot(shotDir + QStringLiteral("/dialog.png"));
+                QObject *dlg = root->findChild<QObject *>(QStringLiteral("externalDialog"));
+                std::fprintf(stderr, "ext-shot: dlgPtr=%d visible=%d opened=%d extDoc=%d\n",
+                             dlg ? 1 : 0,
+                             (dlg && dlg->property("visible").toBool()) ? 1 : 0,
+                             (dlg && dlg->property("opened").toBool()) ? 1 : 0,
+                             root->property("externalDoc").value<QObject *>() ? 1 : 0);
+                if (dlg && dlg->property("visible").toBool())
+                    QMetaObject::invokeMethod(dlg, "actionTriggered", Q_ARG(int, 0));
+                QTimer::singleShot(1200, root, [=]() {
+                    shot(shotDir + QStringLiteral("/after.png"));
+                    QObject *d = root->property("currentDoc").value<QObject *>();
+                    QObject *editor = root->property("currentEditor").value<QObject *>();
+                    QObject *state = editor ? editor->property("state").value<QObject *>() : nullptr;
+                    QObject *model = state ? state->property("doc").value<QObject *>() : nullptr;
+                    const bool dNew = d && d->property("text").toString().contains(
+                            QStringLiteral("AFTER_RELOAD_MARK"));
+                    const bool mNew = model && model->property("text").toString().contains(
+                            QStringLiteral("AFTER_RELOAD_MARK"));
+                    std::fprintf(stderr, "ext-shot: docNew=%d modelNew=%d\n",
+                                 dNew ? 1 : 0, mNew ? 1 : 0);
+                });
+            });
+        });
+    }
+
     // 滚动条"像人一样拖"的采样：从顶部按住滑块一路拖到底，再拖回来，
     // 每一步都把总高/滑块长度/可滚上限打出来。用来判断"Handle 忽大忽小、
     // 拖出空白"到底是哪个量在动 —— 端点自检用的是不可能位置的跳转，
@@ -11001,9 +11868,8 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
                         w->ktMin = qMin(w->ktMin, kt);
                         w->ktMax = qMax(w->ktMax, kt);
                         ++w->n;
-                        // 被动侧跟随度：联动锚点是**小数行号**（两侧同一份行模型，
-                        // 行号一一对应）。这里量的就是"两侧视口顶端差几行"——
-                        // 用像素进度比会被两份内容的总高差异掩盖，看不出真问题。
+                        // 被动侧跟随度：联动契约是**进度百分比一致**（两侧各自 progress 差值），
+                        // 不再要求视口首行行号一致（预览图片/流程图高度与编辑栏不同）。
                         // 拖动期间同步不节流（每步都推），40ms 采样仍有 1~2 帧延迟，
                         // 所以看的是最大偏差，不是逐帧相等。
                         if (fol) {
@@ -11019,8 +11885,7 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
                             w->lLast = lp;
                             // 端点那几步不计入：驱动侧到顶/到底时锚点被直接
                             // 钉成 0 / 末行，被动侧还差一帧才落位。
-                            // 主动侧进度进入最后 20%（DualLineView.syncEdge）也不计入：
-                            // 那一段是"端点混合"，被动侧故意从同一行过渡到自己的末尾，
+                            // 端点附近属于追赶过渡段，不计入中段跟随误差统计。
                             // 两侧视口顶本来就不该相等。混合的是"距离末尾多少"，
                             // 单独量成 endGap：主动侧到底那一刻，被动侧必须在底。
                             const int lastRow = drv->property("count").toInt() - 1;
@@ -11041,11 +11906,12 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
                             // （等于上一帧的驱动锚点）。本测试每 40ms 把滑块瞬移
                             // 约 55 行，比真人快一个数量级，一帧落位延迟必然存在。
                             // 落后超过一帧才是真的跟丢了。
-                            if (!atEndpoint && !w->prevEndpoint) {
-                                const double dNow = qAbs(la - ra);
-                                const double dPrev = w->prevRa >= 0 ? qAbs(la - w->prevRa) : 1e9;
-                                w->pErrMax = qMax(w->pErrMax, qMin(dNow, dPrev));
-                            }
+                            Q_UNUSED(atEndpoint);
+                            Q_UNUSED(la);
+                            // 同步契约是"进度百分比一致"，不再要求视口首行行号一致。
+                            const double dpNow = drv->property("progress").toDouble();
+                            const double dNow = qAbs(lp - dpNow);
+                            w->pErrMax = qMax(w->pErrMax, dNow);
                             w->prevRa = ra;
                             w->prevEndpoint = atEndpoint;
                             // 视口底部那一行：-1 = 那里没内容（露空白）。
@@ -11177,12 +12043,14 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
                             QTimer::singleShot(450, qApp, [drv, fol] {
                                 const double la = fol->property("syncAnchor").toDouble();
                                 const double ra = drv->property("syncAnchor").toDouble();
-                                const double settled = qAbs(la - ra);
+                                const double lp2 = fol->property("progress").toDouble();
+                                const double rp2 = drv->property("progress").toDouble();
+                                const double settled = qAbs(lp2 - rp2);
                                 std::fprintf(stderr,
-                                             "walk-settled: F.a=%.2f D.a=%.2f "
-                                             "diff=%.2f %s\n",
-                                             la, ra, settled,
-                                             settled <= 1.0 ? "ok" : "FAIL");
+                                             "walk-settled: F.p=%.3f D.p=%.3f "
+                                             "pDiff=%.4f %s\n",
+                                             lp2, rp2, settled,
+                                             settled <= 0.03 ? "ok" : "FAIL");
                                 QMetaObject::invokeMethod(drv, "scrollToEnd");
                             });
                         } else {
@@ -11248,7 +12116,7 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
                             // 被动侧落后 1~3 行属正常；超过 5 行就是锚点算错了。
                             const bool syncOn = LiteMark::AppSettings::instance()->syncScroll();
                             const bool followOk = syncOn
-                                    ? (w->lSteps >= 8 && w->pErrMax < 5.0
+                                    ? (w->lSteps >= 8 && w->pErrMax < 0.08
                                        && w->endDrv && w->endFol)
                                     : (w->lSteps <= 1);
                             std::fprintf(stderr,
@@ -12801,20 +13669,23 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
                       QStringLiteral("value=%1").arg(settings->recentLimit()));
             }
 
-            // --- 版本信息：检查更新按钮 / 对话框就绪 ---
+            // --- 版本信息：设置页已移除「检查更新」按钮（桌面只走顶栏胶囊），对话框仍就绪 ---
             {
                 QObject *verRow = rowOf(QStringLiteral("版本"));
-                QObject *updBtn = findQmlButton(verRow, QStringLiteral("检查更新"));
-                const bool clicked = updBtn && invokeQmlSignal0(updBtn, "clicked");
-                flush();
-                UpdateChecker *checker = UpdateChecker::instance();
+                QObject *updBtn = verRow ? findQmlButton(verRow, QStringLiteral("检查更新")) : nullptr;
+                if (!updBtn && verRow) {
+                    // 兼容文案随状态变化（不再应该有任何带“检查更新/新版本”的按钮）
+                    for (QObject *c : verRow->findChildren<QObject *>()) {
+                        const QString t = c->property("text").toString();
+                        if (t.contains(QStringLiteral("检查更新")) || t.startsWith(QStringLiteral("新版本")))
+                            updBtn = c;
+                    }
+                }
                 QObject *updDlg = root->findChild<QObject *>(
                         QStringLiteral("updateDialog"));
-                const QString msg = checker ? checker->statusMessage() : QString();
-                check(QStringLiteral("检查更新"),
-                      clicked && updDlg && !msg.isEmpty()
-                              && msg.contains(LiteMark::AppInfo::version()),
-                      msg);
+                check(QStringLiteral("设置页无检查更新按钮(已移至顶栏胶囊)"),
+                      updBtn == nullptr && updDlg != nullptr,
+                      QStringLiteral("updBtn=%1 dlg=%2").arg(updBtn != nullptr).arg(updDlg != nullptr));
                 QObject *fontDlg = sheet->findChild<QObject *>(
                         QStringLiteral("fontImportDialog"));
                 QObject *bgDlg = sheet->findChild<QObject *>(
@@ -13099,38 +13970,8 @@ void installSmokeHooks(QGuiApplication &app, QObject *root, const QStringList &p
                   QStringLiteral("screenRow=%1").arg(hasScreenRow));
         });
 
-        // 自动保存：2 秒档真的把修改写回磁盘
-        steps->append([root, settings] {
-            QObject *editor = root->property("currentEditor").value<QObject *>();
-            QObject *st = editor ? editor->property("state").value<QObject *>() : nullptr;
-            QObject *model = st ? st->property("doc").value<QObject *>() : nullptr;
-            settings->setAutoSaveSeconds(2);
-            if (model) {
-                QMetaObject::invokeMethod(model, "setText",
-                                          Q_ARG(QString, QStringLiteral("autosave-check\n")));
-            }
-            QCoreApplication::processEvents();
-        });
-        for (int i = 0; i < 26; ++i)
-            steps->append([] {});
-        steps->append([root, settings, check] {
-            QCoreApplication::processEvents();
-            QObject *doc = root->property("currentDoc").value<QObject *>();
-            const QString path = doc ? doc->property("filePath").toString() : QString();
-            const bool modified = doc ? doc->property("modified").toBool() : true;
-            QString content;
-            if (!path.isEmpty()) {
-                QFile f(path);
-                if (f.open(QIODevice::ReadOnly))
-                    content = QString::fromUtf8(f.readAll());
-            }
-            const bool ok = !path.isEmpty() && !modified
-                    && content.contains(QStringLiteral("autosave-check"));
-            check(QStringLiteral("自动保存(2 秒自动落盘)"), ok,
-                  QStringLiteral("path=%1 modified=%2").arg(path).arg(modified));
-            settings->setAutoSaveSeconds(0);
-            QCoreApplication::processEvents();
-        });
+        // （已移除"自动保存 2 秒真实写盘"自测：它直接覆盖 currentDoc 当前打开的磁盘文件，
+        //  曾在本机把 README.md、docs 工作日志等真实文档覆盖成 autosave-check，危害远大于测试价值。）
 
         // 落盘持久化：写几个已知值，等 400ms 同步定时器跑完再读 settings.ini
         steps->append([settings] {

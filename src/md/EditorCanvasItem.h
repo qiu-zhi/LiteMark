@@ -310,6 +310,10 @@ private:
     qreal m_colWidth = 0;
     qreal m_contentY = 0;
     bool m_pinEnd = false;
+    // 高度账本变化通知合并（report 可能来自渲染线程，且持锁发 changed）：
+    // 排队到 GUI 线程合并成一次 totalChanged，不能直发。
+    std::atomic<bool> m_ledgerNotifyQueued{ false };
+    void scheduleLedgerNotify();
     qreal m_viewportH = 0;
     int m_padTop = 0;
     int m_padBottom = 0;

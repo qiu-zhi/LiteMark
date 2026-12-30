@@ -109,17 +109,28 @@ QInstaller--PerformInstallationPage QLabel {
     padding: 8px 0 0 12px;
 }
 
-QInstaller--PerformInstallationPage QPushButton {
-    background: transparent;
+/* 安装页「显示/隐藏详细信息」按钮（objectName = DetailsButton）：
+   不用 text-align（Qt5 按钮上会被内边距挤偏），改用 qproperty-alignment 居中，
+   并给出明确的宽度高度，去掉原先 14px 上内边距导致的文字下沉。 */
+QInstaller--PerformInstallationPage QPushButton,
+QInstaller--PerformInstallationPage #DetailsButton {
+    background-color: transparent;
     border: none;
     color: #737169;
     font-size: 9pt;
-    padding: 14px 0 0 15px;
-    min-width: 0;
-    text-align: left;
+    min-width: 132px;
+    max-width: 132px;
+    min-height: 26px;
+    max-height: 26px;
+    padding: 0px;
+    margin: 6px 0px 6px 0px;
+    qproperty-alignment: 'AlignHCenter | AlignVCenter';
 }
 
-QInstaller--PerformInstallationPage QPushButton:hover {
+QInstaller--PerformInstallationPage QPushButton:hover,
+QInstaller--PerformInstallationPage #DetailsButton:hover {
+    background-color: transparent;
+    border: none;
     color: #34D399;
     text-decoration: underline;
 }

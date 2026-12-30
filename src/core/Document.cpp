@@ -119,7 +119,7 @@ Document::Document(QObject *parent)
         m_knownSize = sz;
         if (m_extPending)
             return;   // 已经弹过提示、还没确认，别重复弹
-        m_extPending = true;
+        setExtPending(true);
         emit externallyChanged();
     });
     connect(&m_watcher, &QFileSystemWatcher::fileChanged, this,
@@ -158,6 +158,22 @@ void Document::noteOwnWrite()
     m_knownSize = fi.exists() ? fi.size() : -1;
 }
 
+void Document::setExtPending(bool v)
+{
+    if (m_extPending == v)
+        return;
+    m_extPending = v;
+    emit externalChangePendingChanged();
+}
+
+void Document::dismissExternalChange()
+{
+    // 「保留当前内容」：只把待确认标记放掉，不碰正文。
+    // m_knownMtimeMs/m_knownSize 保持为刚才那次外部改动的盘上状态 ——
+    // 文件之后再次被外部改动，mtime/size 又会对不上，照样能再弹提示。
+    setExtPending(false);
+}
+
 void Document::handleFileChanged(const QString &path)
 {
     if (path != m_filePath)
@@ -190,7 +206,9 @@ bool Document::reload()
     if (!m_saveTargetUri.isEmpty()) {
         const DecodedText decoded = decodeFile(m_saveTargetUri);
         if (!decoded.ok) {
-            emit saveFailed(QStringLiteral("无法从原文件重新加载：%1")
+            // 读失败也要把"待确认"放掉：否则之后外部再改永远不会再弹提示。
+            setExtPending(false);
+            emit saveFailed(QStringLiteral("重新加载失败：%1")
                                     .arg(decoded.error.isEmpty() ? QStringLiteral("读取失败")
                                                                  : decoded.error));
             return false;
@@ -201,18 +219,22 @@ bool Document::reload()
             writeTo(m_filePath, &cacheErr); // 同步本地保底副本；缓存写失败不阻塞内存内容更新
         }
         noteOwnWrite();
-        m_extPending = false;
+        setExtPending(false);
         return true;
     }
     const QString path = m_filePath;
     QString error;
     if (!load(path, &error)) {
-        emit saveFailed(error.isEmpty() ? QStringLiteral("无法重新加载文件") : error);
+        // 同上：读失败放掉待确认（文件恢复可读后外部再改还能再提示），
+        // 但不能清 modified —— 用户未保存的修改还在内存里。
+        setExtPending(false);
+        emit saveFailed(QStringLiteral("重新加载失败：%1")
+                                .arg(error.isEmpty() ? QStringLiteral("无法读取文件") : error));
         return false;
     }
     // load() 已经刷新 mtime / 内容 / modified=false；清掉待确认标记，
     // 之后的外部改动才能再弹提示。
-    m_extPending = false;
+    setExtPending(false);
     return true;
 }
 
@@ -329,7 +351,7 @@ bool Document::load(const QString &path, QString *error)
     setFilePathInternal(absolute);
     // 本地路径若已有 SAF 映射，恢复目标 URI；普通本地文件会得到空串（同时清掉旧映射）。
     setSaveTargetUri(isContent ? path : savedTargetForLocalPath(absolute));
-    m_extPending = false;
+    setExtPending(false);
     watchCurrentFile();
     m_lastLoadMs = timer.elapsed();
     m_lastLoadAtMs = QDateTime::currentMSecsSinceEpoch();

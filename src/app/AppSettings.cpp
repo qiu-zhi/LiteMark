@@ -1406,40 +1406,4 @@ void AppSettings::setRecentFiles(const QStringList &paths)
     m_syncTimer.start();
 }
 
-QString AppSettings::updateRepoSetting() const
-{
-    return m_settings.value(QStringLiteral("updates/repo")).toString().trimmed();
-}
-
-QString AppSettings::updateTokenSetting() const
-{
-    return m_settings.value(QStringLiteral("updates/token")).toString().trimmed();
-}
-
-void AppSettings::setUpdateTokenSetting(const QString &token)
-{
-    const QString trimmed = token.trimmed();
-    if (trimmed.isEmpty())
-        m_settings.remove(QStringLiteral("updates/token"));
-    else
-        m_settings.setValue(QStringLiteral("updates/token"), trimmed);
-    m_syncTimer.start();
-}
-
-bool AppSettings::updateAllowHttpSetting() const
-{
-    const QVariant v = m_settings.value(QStringLiteral("updates/allowHttp"), false);
-    return v.toBool() || v.toString().trimmed().toLower() == QLatin1String("true");
-}
-
-void AppSettings::setUpdateAllowHttpSetting(bool allowed)
-{
-    if (allowed)
-        m_settings.setValue(QStringLiteral("updates/allowHttp"), true);
-    else
-        m_settings.remove(QStringLiteral("updates/allowHttp"));
-    m_syncTimer.stop();
-    m_settings.sync();
-}
-
 } // namespace LiteMark

@@ -131,8 +131,7 @@ QSizeF measureNodeSize(const QString &label, int shape, const QStringList &detai
         break;
     case 11: // dot
     case 12: // dot ring
-        w = h = 18;
-        break;
+        return QSizeF(18, 18);
     default:
         w = ts.width() + 28;
         h = ts.height() + 16;
@@ -165,6 +164,10 @@ struct GEdge {
     int head = 1;
     bool headAtSource = false;
     bool back = false;
+    int tailHead = 0;       // 源端符号（MermaidDiagram::HeadNone=0 时不画）
+    int erHeadCode = 0;     // ER 主端基数编码（非 0 优先于 head 绘制）
+    int erTailCode = 0;     // ER 尾端基数编码
+    bool mergeJoin = false; // 类图多路汇流合并的子边（隐藏各自的末端小箭头）
 };
 
 struct GGroup {
@@ -173,46 +176,90 @@ struct GGroup {
     QVector<int> nodes;
 };
 
-QPointF anchorOnRect(const QRectF &r, const QPointF &dir)
+QPointF anchorOnRect(const QRectF &r, const QPointF &dir);
+
+// 射线（起点 c，方向 dir）与多边形轮廓的交点
+QPointF rayPolygonIntersect(const QPointF &c, const QPointF &dir, const QPolygonF &poly)
 {
-    // 沿方向向量从中心射到矩形边界
-    const QPointF c = r.center();
-    if (qFuzzyIsNull(dir.x()))
-        return QPointF(c.x(), dir.y() >= 0 ? r.bottom() : r.top());
-    if (qFuzzyIsNull(dir.y()))
-        return QPointF(dir.x() >= 0 ? r.right() : r.left(), c.y());
-    return c;
+    qreal bestT = -1;
+    for (int i = 0; i < poly.size(); ++i) {
+        const QPointF a = poly.at(i);
+        const QPointF b = poly.at((i + 1) % poly.size());
+        const QPointF e = b - a;
+        const qreal denom = dir.x() * e.y() - dir.y() * e.x();
+        if (qAbs(denom) < 1e-9)
+            continue;
+        const QPointF ac = a - c;
+        const qreal t = (ac.x() * e.y() - ac.y() * e.x()) / denom;
+        const qreal u = (ac.x() * dir.y() - ac.y() * dir.x()) / denom;
+        if (t >= 0 && u >= -1e-6 && u <= 1.0 + 1e-6)
+            bestT = (bestT < 0) ? t : qMax(bestT, t);
+    }
+    if (bestT < 0)
+        return c;
+    return c + dir * bestT;
 }
 
-bool placeLabel(const QSizeF &size, const QPointF &center, const QVector<QRectF> &obstacles,
-                QRectF *out)
+QPolygonF diamondOutline(const QRectF &r)
 {
-    const qreal step = size.height() + 4;
-    static const int kTry[][2] = {{0, 0},  {0, -1}, {0, 1}, {0, -2}, {0, 2}, {1, 0},  {-1, 0},
-                                  {1, -1}, {-1, -1}, {1, 1}, {-1, 1}, {0, -3}, {0, 3}};
-    for (const auto &t : kTry) {
-        QRectF r(center.x() - size.width() / 2.0 + t[0] * (size.width() + 8),
-                 center.y() - size.height() / 2.0 + t[1] * step, size.width(), size.height());
-        bool hit = false;
-        for (const QRectF &ob : obstacles) {
-            if (r.intersects(ob)) {
-                hit = true;
-                break;
-            }
-        }
-        if (!hit) {
-            *out = r;
-            return true;
-        }
+    const QPointF c = r.center();
+    QPolygonF poly;
+    poly << QPointF(c.x(), r.top()) << QPointF(r.right(), c.y())
+         << QPointF(c.x(), r.bottom()) << QPointF(r.left(), c.y());
+    return poly;
+}
+
+QPointF anchorOnShape(const MermaidDiagram::NodeDraw &nd, const QPointF &dir)
+{
+    if (nd.shape == MermaidDiagram::ShapeDiamond) {
+        QPointF d = dir;
+        if (qFuzzyIsNull(d.x()) && qFuzzyIsNull(d.y()))
+            d = QPointF(1, 0);
+        return rayPolygonIntersect(nd.rect.center(), d, diamondOutline(nd.rect));
     }
-    *out = QRectF(center.x() - size.width() / 2.0, center.y() - size.height() / 2.0, size.width(),
-                  size.height());
-    return false;
+    return anchorOnRect(nd.rect, dir);
+}
+
+QPointF anchorOnRect(const QRectF &r, const QPointF &dir)
+{
+    // 从中心沿 dir 射线求与矩形边界的真实交点（斜向方向也要落在边上，不能退回中心）
+    const QPointF c = r.center();
+    const qreal dx = dir.x();
+    const qreal dy = dir.y();
+    if (qFuzzyIsNull(dx) && qFuzzyIsNull(dy))
+        return c;
+    qreal t = 1e18;
+    if (!qFuzzyIsNull(dx))
+        t = qMin(t, (dx > 0 ? (r.right() - c.x()) : (r.left() - c.x())) / dx);
+    if (!qFuzzyIsNull(dy))
+        t = qMin(t, (dy > 0 ? (r.bottom() - c.y()) : (r.top() - c.y())) / dy);
+    if (t > 1e17 || t < 0)
+        t = 0;
+    return c + QPointF(dx, dy) * t;
+}
+
+// 符号在线上的长度（用于标签避让净空区）
+qreal symbolLength(int head, int erCode)
+{
+    switch (erCode) {
+    case 1: return 16.0; // || 外竖线 d=15 + 余量
+    case 2: return 29.5; // |o 圆圈圆心 23 + 半径 5.5 + 余量
+    case 3: return 29.0; // |{ 外竖线 d=25 + 余量
+    case 4: return 34.5; // o{ 圆圈圆心 28 + 半径 5.5 + 余量
+    default: break;
+    }
+    switch (head) {
+    case MermaidDiagram::HeadTriangle: return 14.0;
+    case MermaidDiagram::HeadDiamond:
+    case MermaidDiagram::HeadDiamondHollow: return 17.0;
+    case MermaidDiagram::HeadArrow: return 12.0;
+    default: return 0.0;
+    }
 }
 
 void layoutGraph(std::shared_ptr<MermaidDiagram> &out, QVector<GNode> &nodes, QVector<GEdge> &edges,
                  QVector<GGroup> &groups, const QString &dir, const QFont &font, const QFontMetricsF &fm,
-                 qreal maxWidth)
+                 qreal maxWidth, bool allowMerge = false, bool isEr = false)
 {
     const int n = int(nodes.size());
     QVector<QVector<int>> outEdges(n);
@@ -326,7 +373,9 @@ void layoutGraph(std::shared_ptr<MermaidDiagram> &out, QVector<GNode> &nodes, QV
 
     const bool horizontal = (dir == QLatin1String("LR") || dir == QLatin1String("RL"));
     // 层间距随字号放大，给边标签与箭头留出呼吸空间；层内节点间距也略放宽
-    const qreal rankGap = qMax<qreal>(64, fm.lineSpacing() * 2.0 + 20);
+    // ER 图两端都要画基数符号（乌鸦脚+圆圈），层间距放宽给符号和标签留足空间
+    const qreal rankGap = isEr ? qMax<qreal>(100, fm.lineSpacing() * 2.0 + 52)
+                              : qMax<qreal>(64, fm.lineSpacing() * 2.0 + 20);
     const qreal nodeGap = qMax<qreal>(30, fm.lineSpacing() * 1.2);
 
     // 4) 定位（先按 TD/LR 正向坐标算，再镜像出 BT/RL）
@@ -464,127 +513,786 @@ void layoutGraph(std::shared_ptr<MermaidDiagram> &out, QVector<GNode> &nodes, QV
         out->m_nodes.append(nd);
     }
 
-    // 7) 连边
+    // 7) 连边：正交折线（圆角过渡）路由，保证两端垂直/水平正贴节点轮廓，不穿中间方框。
     const QPointF fwdAxis = dir == QLatin1String("LR") ? QPointF(1, 0)
                           : dir == QLatin1String("RL") ? QPointF(-1, 0)
                           : dir == QLatin1String("BT") ? QPointF(0, -1)
                                                        : QPointF(0, 1);
-    QVector<QRectF> obstacles;
+    const bool isLR = (dir == QLatin1String("LR") || dir == QLatin1String("RL"));
+    QVector<QRectF> nodeRects;
     for (const auto &nd : out->m_nodes)
-        obstacles.append(nd.rect.adjusted(-3, -3, 3, 3));
+        nodeRects.append(nd.rect);
 
-    for (const GEdge &e : edges) {
-        const int geoFrom = e.headAtSource ? e.to : e.from;
-        const int geoTo = e.headAtSource ? e.from : e.to;
-        const QRectF rs = out->m_nodes.at(geoFrom).rect;
-        const QRectF rt = out->m_nodes.at(geoTo).rect;
-        QPointF s;
-        QPointF t;
-        QPointF c1;
-        QPointF c2;
-
-        if (e.back) {
-            if (e.from == e.to) {
-                // 自环：竖向布局从右侧绕出，横向布局从底部绕出。
-                // 绕出幅度要小于层内节点间距（26），避免蹭到同层邻居。
-                const qreal loopOut = 21;
-                if (horizontal) {
-                    s = QPointF(rs.center().x() - 4, rs.bottom());
-                    t = QPointF(rt.center().x() + 4, rt.bottom());
-                    c1 = s + QPointF(0, loopOut);
-                    c2 = t + QPointF(0, loopOut);
-                } else {
-                    s = QPointF(rs.right(), rs.center().y() - 6);
-                    t = QPointF(rt.right(), rt.center().y() + 8);
-                    c1 = s + QPointF(loopOut, -4);
-                    c2 = t + QPointF(loopOut, 6);
-                }
-            } else {
-                // 回边：从节点外侧绕行，走一条避开中间各层节点的外侧通道
-                const QRectF band = rs.united(rt);
-                qreal lo = horizontal ? band.top() : band.left();
-                qreal hi = horizontal ? band.bottom() : band.right();
-                for (const auto &nd : out->m_nodes) {
-                    const QRectF r = nd.rect;
-                    if (r == rs || r == rt)
-                        continue;
-                    if (horizontal) {
-                        // 横向布局：中间节点按 x 区间判定，通道绕到最上/最下
-                        if (r.left() > band.left() && r.right() < band.right()) {
-                            lo = qMin(lo, r.top());
-                            hi = qMax(hi, r.bottom());
-                        }
-                    } else {
-                        // 竖向布局：中间节点按 y 区间判定，通道绕到最左/最右
-                        if (r.top() > band.top() && r.bottom() < band.bottom()) {
-                            lo = qMin(lo, r.left());
-                            hi = qMax(hi, r.right());
-                        }
-                    }
-                }
-                const qreal centerCross = horizontal ? (rs.center().y() + rt.center().y()) / 2.0
-                                                     : (rs.center().x() + rt.center().x()) / 2.0;
-                const qreal lowCh = lo - 22;
-                const qreal highCh = hi + 22;
-                const bool useLow = qAbs(centerCross - lowCh) <= qAbs(centerCross - highCh);
-                const qreal channel = useLow ? lowCh : highCh;
-                if (horizontal) {
-                    s = QPointF(rs.center().x(), useLow ? rs.top() : rs.bottom());
-                    t = QPointF(rt.center().x(), useLow ? rt.top() : rt.bottom());
-                    c1 = QPointF(s.x(), channel);
-                    c2 = QPointF(t.x(), channel);
-                } else {
-                    s = QPointF(useLow ? rs.left() : rs.right(), rs.center().y());
-                    t = QPointF(useLow ? rt.left() : rt.right(), rt.center().y());
-                    c1 = QPointF(channel, s.y());
-                    c2 = QPointF(channel, t.y());
+    struct SegInfo { QPointF a, b; qreal len; };
+    auto buildPolyPath = [](const QVector<QPointF> &pts, QPainterPath *path, QVector<SegInfo> *segs,
+                            QVector<QPointF> *cornerVerts) {
+        QVector<QPointF> p;
+        for (const QPointF &pt : pts) {
+            if (!p.isEmpty() && (pt - p.last()).manhattanLength() < 0.5)
+                continue;
+            if (p.size() >= 2) {
+                const QPointF a = p.at(p.size() - 2), b = p.last();
+                const bool colX = qAbs(a.x() - b.x()) < 0.5 && qAbs(b.x() - pt.x()) < 0.5;
+                const bool colY = qAbs(a.y() - b.y()) < 0.5 && qAbs(b.y() - pt.y()) < 0.5;
+                if (colX || colY) {
+                    p.last() = pt;
+                    continue;
                 }
             }
-        } else if (nodes[geoFrom].rank == nodes[geoTo].rank) {
-            // 同层边：沿交叉轴直连（左右或上下）
-            const QPointF crossAxis = horizontal ? QPointF(0, 1) : QPointF(1, 0);
-            const qreal delta = (rt.center() - rs.center()).x() * crossAxis.x()
-                              + (rt.center() - rs.center()).y() * crossAxis.y();
-            const qreal sign = delta >= 0 ? 1 : -1;
-            s = anchorOnRect(rs, crossAxis * sign);
-            t = anchorOnRect(rt, -crossAxis * sign);
-            const qreal d = (t - s).x() * crossAxis.x() + (t - s).y() * crossAxis.y();
-            const qreal off = d * 0.45;
-            c1 = s + crossAxis * off;
-            c2 = t - crossAxis * off;
-        } else {
-            // 跨层边：若几何方向与主轴相反，则局部轴取反
-            const QPointF axis = nodes[geoTo].rank > nodes[geoFrom].rank ? fwdAxis : -fwdAxis;
-            s = anchorOnRect(rs, axis);
-            t = anchorOnRect(rt, -axis);
-            const qreal d = qAbs((t - s).x() * axis.x() + (t - s).y() * axis.y());
-            const qreal off = qMax<qreal>(18, d * 0.45);
-            c1 = s + axis * off;
-            c2 = t - axis * off;
+            p.append(pt);
         }
+        *segs = QVector<SegInfo>();
+        *cornerVerts = p;
+        path->clear();
+        if (p.isEmpty())
+            return;
+        path->moveTo(p.first());
+        if (p.size() == 1)
+            return;
+        const qreal rMax = 12.0;
+        for (int i = 1; i < p.size() - 1; ++i) {
+            const QPointF prev = p.at(i - 1), cur = p.at(i), next = p.at(i + 1);
+            const QPointF d1 = cur - prev, d2 = next - cur;
+            const qreal l1 = qSqrt(d1.x() * d1.x() + d1.y() * d1.y());
+            const qreal l2 = qSqrt(d2.x() * d2.x() + d2.y() * d2.y());
+            if (l1 < 1 || l2 < 1) {
+                path->lineTo(cur);
+                continue;
+            }
+            const qreal r = qMin<qreal>(rMax, qMin(l1, l2) * 0.4);
+            path->lineTo(cur - d1 / l1 * r);
+            path->quadTo(cur, cur + d2 / l2 * r);
+        }
+        path->lineTo(p.last());
+        // 分段长度按实际直线部分扣除两端圆角，避免标签跨过圆角盖弯
+        for (int i = 0; i < p.size() - 1; ++i) {
+            const QPointF a = p.at(i), b = p.at(i + 1);
+            SegInfo si;
+            si.a = a; si.b = b;
+            qreal trimA = 0, trimB = 0;
+            if (i > 0) {
+                const qreal lPrev = (a - p.at(i - 1)).manhattanLength();
+                trimA = qMin<qreal>(12.0, qMin(lPrev, (b - a).manhattanLength()) * 0.4);
+            }
+            if (i + 2 < p.size()) {
+                const qreal lNext = (p.at(i + 2) - b).manhattanLength();
+                trimB = qMin<qreal>(12.0, qMin(lNext, (b - a).manhattanLength()) * 0.4);
+            }
+            const QPointF dirU = (b - a).manhattanLength() > 0.01 ? (b - a) / qSqrt((b - a).x() * (b - a).x() + (b - a).y() * (b - a).y()) : QPointF(0, 0);
+            si.a = a + dirU * trimA;
+            si.b = b - dirU * trimB;
+            si.len = qSqrt((si.b - si.a).x() * (si.b - si.a).x() + (si.b - si.a).y() * (si.b - si.a).y());
+            segs->append(si);
+        }
+    };
 
+    auto segHitsNode = [&](const QPointF &a, const QPointF &b, int skipA, int skipB) -> bool {
+        const QRectF segR = QRectF(a, b).normalized();
+        for (int ni = 0; ni < nodeRects.size(); ++ni) {
+            if (ni == skipA || ni == skipB)
+                continue;
+            if (segR.intersects(nodeRects.at(ni).adjusted(-6, -6, 6, 6)))
+                return true;
+        }
+        return false;
+    };
+
+    struct RouteInfo {
+        QVector<QPointF> pts;
+        QPointF s, t, outDir, inDir, cp1, cp2;
+        bool cubic = false;
+        bool sameRankDirect = false; // 同层直连：s->t 方向已定，符号位置按方向修正
+        bool isErRoute = false;      // ER 连线：符号必须正对框边，不参与菱形扇形发散
+        // 曲线两端沿轴向的直线引出段长度：ER 基数符号（||、|o、|{、o{）都按「tip 沿轴向后退 d 像素」定位，
+        // 曲线若在端点附近就拐弯，符号就会离开连线（竖线悬空、乌鸦脚缺中线）。引出段保证符号区始终共轴。
+        qreal leadS = 0;
+        qreal leadT = 0;
+        int fromNode = 0, toNode = 0;
+        bool isSelf = false;
+    };
+    QVector<RouteInfo> routes(edges.size());
+    int backLane = 0;
+
+    for (int ei = 0; ei < edges.size(); ++ei) {
+        const GEdge &e = edges[ei];
+        // 路径方向统一按布局方向 e.from -> e.to 绘制（rank 单调递增），headAtSource 只改变符号画在哪一端。
+        // 路径终点始终是「主符号所在的节点」：普通边为 e.to，headAtSource（<|--、*-- 等）为 e.from。
+        // 这样所有普通箭头/菱形都画在路径终点 head/ed.dir，箭头方向与曲线末端切线严格一致。
+        const int geoFrom = e.headAtSource ? e.to : e.from;
+        const int geoTo = e.headAtSource ? e.from : e.to;
+        const MermaidDiagram::NodeDraw &nFrom = out->m_nodes.at(geoFrom);
+        const MermaidDiagram::NodeDraw &nTo = out->m_nodes.at(geoTo);
+        const QRectF rs = nFrom.rect, rt = nTo.rect;
+        RouteInfo ri;
+        ri.fromNode = geoFrom;
+        ri.toNode = geoTo;
+        ri.isSelf = (e.from == e.to);
+
+        // travelAx：沿路径行进的主轴方向（离开 geoFrom 框、进入 geoTo 符号框的方向一致）
+        const QPointF travelAx = (nodes[geoTo].rank >= nodes[geoFrom].rank) ? fwdAxis : -fwdAxis;
+        if (ri.isSelf) {
+            // 自环：框上方外侧拱环
+            const qreal span = qMin<qreal>(22.0, rs.width() * 0.2);
+            const QPointF s(rs.center().x() - span, rs.top());
+            const QPointF t(rt.center().x() + span, rt.top());
+            const qreal topY = rs.top() - 32.0 - backLane * 6.0;
+            ri.s = s; ri.t = t; ri.outDir = QPointF(0, -1); ri.inDir = QPointF(0, 1);
+            ri.pts = {s, QPointF(s.x(), topY), QPointF(t.x(), topY), t};
+        } else if (e.back || nodes[e.to].rank < nodes[e.from].rank) {
+            // 回边：走「源与目标之间左侧干净走廊」的短 U 形，绝不一路拉到全图顶端穿过中间所有方框。
+            if (isLR) {
+                qreal maxBotAll = -1e9;
+                for (int ni = 0; ni < out->m_nodes.size(); ++ni)
+                    maxBotAll = qMax(maxBotAll, out->m_nodes.at(ni).rect.bottom());
+                const qreal chY = maxBotAll + 28.0 + backLane * 18.0;
+                ++backLane;
+                QPointF s = anchorOnShape(nFrom, QPointF(0, 1));
+                QPointF t = anchorOnShape(nTo, QPointF(0, 1));
+                ri.s = s; ri.t = t; ri.outDir = QPointF(0, 1); ri.inDir = QPointF(0, -1);
+                ri.pts = {s, QPointF(s.x(), chY), QPointF(t.x(), chY), t};
+            } else {
+                qreal minLeftAll = 1e9;
+                for (int ni = 0; ni < out->m_nodes.size(); ++ni)
+                    minLeftAll = qMin(minLeftAll, out->m_nodes.at(ni).rect.left());
+                const qreal corrX = minLeftAll - 32.0 - backLane * 20.0;
+                ++backLane;
+                const QPointF s(rs.left(), rs.center().y() + rs.height() * 0.2);
+                const QPointF t(rt.left(), rt.center().y() - rt.height() * 0.1);
+                ri.s = s; ri.t = t; ri.outDir = QPointF(-1, 0); ri.inDir = QPointF(1, 0);
+                ri.pts = {s, QPointF(corrX, s.y()), QPointF(corrX, t.y()), t};
+            }
+        } else if (nodes[e.from].rank == nodes[e.to].rank) {
+            // 同层并列边：左框右侧出 -> 右框左侧入（正向短连接）
+            const bool leftToRight = rt.center().x() >= rs.center().x();
+            const QPointF dirH(leftToRight ? 1.0 : -1.0, 0);
+            QPointF a = anchorOnShape(nFrom, dirH);
+            QPointF b = anchorOnShape(nTo, -dirH);
+            ri.cubic = true;
+            const qreal dx = qAbs(b.x() - a.x());
+            const qreal off = qMax<qreal>(18.0, dx * 0.45);
+            ri.s = leftToRight ? a : b;
+            ri.t = leftToRight ? b : a;
+            ri.cp1 = QPointF(ri.s.x() + off, ri.s.y());
+            ri.cp2 = QPointF(ri.t.x() - off, ri.t.y());
+            ri.outDir = QPointF(1, 0); ri.inDir = QPointF(1, 0);
+            ri.sameRankDirect = true;
+            ri.pts = {ri.s, ri.t};
+        } else if (qAbs(nodes[e.to].rank - nodes[e.from].rank) == 1 && isEr) {
+            // ER 相邻层：两端沿主轴法线出/入框（保证 ER 基数符号端正地贴在框边上，不斜挂）。
+            // 若两端连线接近共线则画直线；存在横向偏差则画平滑 S 曲线。
+            QPointF s = anchorOnShape(nFrom, travelAx);
+            QPointF t = anchorOnShape(nTo, -travelAx);
+            if (isLR) {
+                s.setY(qBound(rs.top() + rs.height() * 0.3, rt.center().y(), rs.bottom() - rs.height() * 0.3));
+                t.setY(qBound(rt.top() + rt.height() * 0.3, s.y(), rt.bottom() - rt.height() * 0.3));
+            } else {
+                s.setX(qBound(rs.left() + rs.width() * 0.3, rt.center().x(), rs.right() - rs.width() * 0.3));
+                t.setX(qBound(rt.left() + rt.width() * 0.3, s.x(), rt.right() - rt.width() * 0.3));
+            }
+            ri.isErRoute = true;
+            ri.s = s; ri.t = t; ri.outDir = travelAx; ri.inDir = travelAx;
+            // 共线时（差 < 3px）用直线让 ER 符号完全水平/竖直对齐，否则用「直线引导段 + 平滑 S 曲线」
+            const bool aligned = (isLR ? qAbs(s.y() - t.y()) < 3.0 : qAbs(s.x() - t.x()) < 3.0);
+            ri.pts = {s, t};
+            if (aligned) {
+                ri.cubic = false;
+                if (isLR) { ri.s.setY(s.y()); ri.t.setY(s.y()); ri.cp1 = QPointF(s.x() + travelAx.x() * 18.0, s.y()); ri.cp2 = QPointF(t.x() - travelAx.x() * 18.0, t.y()); }
+            } else {
+                ri.cubic = true;
+                // 两端各留出一段轴向直线（覆盖该端基数符号的全部长度），曲线只在符号区之外弯折
+                const qreal leadS = symbolLength(e.tailHead, e.erTailCode);
+                const qreal leadT = symbolLength(e.head, e.erHeadCode);
+                ri.leadS = leadS;
+                ri.leadT = leadT;
+                const QPointF p1 = s + travelAx * leadS;
+                const QPointF p2 = t - travelAx * leadT;
+                const qreal span = isLR ? qAbs(p2.x() - p1.x()) : qAbs(p2.y() - p1.y());
+                const qreal d = qMax<qreal>(8.0, span * 0.45);
+                if (isLR) {
+                    ri.cp1 = QPointF(p1.x() + travelAx.x() * d, p1.y());
+                    ri.cp2 = QPointF(p2.x() - travelAx.x() * d, p2.y());
+                } else {
+                    ri.cp1 = QPointF(p1.x(), p1.y() + travelAx.y() * d);
+                    ri.cp2 = QPointF(p2.x(), p2.y() - travelAx.y() * d);
+                }
+            }
+        } else if (qAbs(nodes[e.to].rank - nodes[e.from].rank) == 1 && !isEr) {
+            // 相邻层正向边：平滑 S 曲线，两端沿主轴法线进出方框；终点在符号所在框（geoTo）
+            const QPointF outAx = travelAx;
+            const QPointF inDir = travelAx;
+            const bool aDia = (nFrom.shape == MermaidDiagram::ShapeDiamond);
+            const bool bDia = (nTo.shape == MermaidDiagram::ShapeDiamond);
+            QPointF a = anchorOnShape(nFrom, outAx);
+            QPointF b = anchorOnShape(nTo, -inDir);
+            if (isLR) {
+                if (!aDia) a.setY(qBound(rs.top() + rs.height() * 0.26, rt.center().y(), rs.bottom() - rs.height() * 0.26));
+                if (!bDia) b.setY(qBound(rt.top() + rt.height() * 0.26, a.y(), rt.bottom() - rt.height() * 0.26));
+                ri.cubic = true;
+                const qreal d = qMax<qreal>(18.0, qAbs(b.x() - a.x()) * 0.45);
+                ri.s = a; ri.t = b; ri.cp1 = QPointF(a.x() + outAx.x() * d, a.y()); ri.cp2 = QPointF(b.x() - inDir.x() * d, b.y());
+            } else {
+                if (!aDia) a.setX(qBound(rs.left() + rs.width() * 0.26, rt.center().x(), rs.right() - rs.width() * 0.26));
+                if (!bDia) b.setX(qBound(rt.left() + rt.width() * 0.26, a.x(), rt.right() - rt.width() * 0.26));
+                ri.cubic = true;
+                const qreal d = qMax<qreal>(18.0, qAbs(b.y() - a.y()) * 0.45);
+                ri.s = a; ri.t = b; ri.cp1 = QPointF(a.x(), a.y() + outAx.y() * d); ri.cp2 = QPointF(b.x(), b.y() - inDir.y() * d);
+            }
+            ri.outDir = outAx; ri.inDir = inDir; ri.pts = {a, b};
+        } else {
+            // 跨多层跳线（跨 >= 2 层）：垂直出源框底 -> 源下方层间空隙水平移到外侧走廊 -> 走廊垂直下到目标上方层间空隙
+            // -> 水平移到目标顶边正上方 -> 垂直向下入目标框顶。任何水平段都严格位于两层方框之间的空隙里，不碰任何方框。
+            const bool downFlow = (nodes[e.to].rank > nodes[e.from].rank);
+            const QPointF ax = downFlow ? fwdAxis : -fwdAxis;
+            QPointF s = anchorOnShape(nFrom, ax);
+            QPointF t = anchorOnShape(nTo, -ax); // 取目标框朝向源框一侧的边框点（-ax 指向源框方向）
+            const int rLo = qMin(nodes[e.from].rank, nodes[e.to].rank);
+            const int rHi = qMax(nodes[e.from].rank, nodes[e.to].rank);
+            // 找两端 rank 之外最近的层间空隙：源外侧空隙 yGapS（源所在层紧邻主轴方向的层间间隙）、目标外侧空隙 yGapT
+            auto rankTopMin = [&](int rk) {
+                qreal m = 1e9;
+                for (int ni = 0; ni < out->m_nodes.size(); ++ni)
+                    if (nodes[ni].rank == rk) m = qMin(m, out->m_nodes.at(ni).rect.top());
+                return m;
+            };
+            auto rankBotMax = [&](int rk) {
+                qreal m = -1e9;
+                for (int ni = 0; ni < out->m_nodes.size(); ++ni)
+                    if (nodes[ni].rank == rk) m = qMax(m, out->m_nodes.at(ni).rect.bottom());
+                return m;
+            };
+            qreal yGapS, yGapT;
+            if (downFlow) {
+                // 源从底出：走源所在层下方的层间空隙（源与下一层中间 rank 之间）
+                yGapS = (rankBotMax(nodes[e.from].rank) + rankTopMin(qMin(maxRank, nodes[e.from].rank + 1))) * 0.5;
+                yGapT = (rankBotMax(qMax(0, nodes[e.to].rank - 1)) + rankTopMin(nodes[e.to].rank)) * 0.5;
+            } else {
+                yGapS = (rankTopMin(nodes[e.from].rank) + rankBotMax(qMax(0, nodes[e.from].rank - 1))) * 0.5;
+                yGapT = (rankTopMin(qMin(maxRank, nodes[e.to].rank + 1)) + rankBotMax(nodes[e.to].rank)) * 0.5;
+            }
+            // 外侧竖直走廊：走左侧所有方框之外（多条跨层线依次外移 22px 车道），保证走廊竖直段绝无方框
+            qreal minLeftAll = 1e9;
+            for (int ni = 0; ni < out->m_nodes.size(); ++ni)
+                minLeftAll = qMin(minLeftAll, out->m_nodes.at(ni).rect.left());
+            const qreal corrX = minLeftAll - 30.0 - (backLane++) * 20.0;
+
+            ri.s = s; ri.t = t; ri.outDir = ax; ri.inDir = ax;
+            if (isLR) {
+                // LR：源顶出到上侧水平走廊，水平到目标上方，垂直入目标顶
+                qreal minTopAll = 1e9;
+                for (int ni = 0; ni < out->m_nodes.size(); ++ni)
+                    minTopAll = qMin(minTopAll, out->m_nodes.at(ni).rect.top());
+                const qreal chY = minTopAll - 26.0 - backLane * 18.0;
+                QPointF ss = anchorOnShape(nFrom, QPointF(0, -1));
+                QPointF tt = anchorOnShape(nTo, QPointF(0, -1));
+                ri.s = ss; ri.t = tt; ri.outDir = QPointF(0, -1); ri.inDir = QPointF(0, -1);
+                ri.pts = {ss, QPointF(ss.x(), chY), QPointF(tt.x(), chY), tt};
+            } else {
+                ri.pts = {s, QPointF(s.x(), yGapS), QPointF(corrX, yGapS),
+                          QPointF(corrX, yGapT), QPointF(t.x(), yGapT), t};
+            }
+        }
+        routes[ei] = ri;
+    }
+
+    // ER 同源/同目标相邻层连线：在框边均匀错开起点与终点锚点（间距 >= 24px，按目标左右/上下顺序排序避免交叉），
+    // 且出框/入框段先沿主轴法线直行一段，保证每个 ER 基数符号都独立贴在各自线段上互不挤压。
+    if (isEr) {
+        QHash<int, QVector<int>> erOut, erIn;
+        for (int ei = 0; ei < edges.size(); ++ei) {
+            if (!routes[ei].isErRoute)
+                continue;
+            erOut[routes[ei].fromNode].append(ei);
+            erIn[routes[ei].toNode].append(ei);
+        }
+        auto spreadAnchors = [&](const QVector<int> &list, bool isStart) {
+            if (list.size() < 2)
+                return;
+            const int nodeIdx = isStart ? routes[list.first()].fromNode : routes[list.first()].toNode;
+            const QRectF r = out->m_nodes.at(nodeIdx).rect;
+            QVector<int> sorted = list;
+            std::sort(sorted.begin(), sorted.end(), [&](int a, int b) {
+                const QPointF pa = isStart ? routes[a].t : routes[a].s;
+                const QPointF pb = isStart ? routes[b].t : routes[b].s;
+                return isLR ? (pa.y() < pb.y()) : (pa.x() < pb.x());
+            });
+            const int n = sorted.size();
+            const qreal span = isLR ? r.height() : r.width();
+            const qreal lo = isLR ? r.top() : r.left();
+            // 相邻锚点最小间距 38px（容纳 16px 半宽符号互不重叠），不足时优先在框边内均匀撑开
+            const qreal step = qMin<qreal>(38.0, span / qMax(1, n - 1));
+            const qreal groupSpan = step * (n - 1);
+            const qreal firstPos = (isLR ? r.center().y() : r.center().x()) - groupSpan * 0.5;
+            for (int k = 0; k < n; ++k) {
+                RouteInfo &ri = routes[sorted.at(k)];
+                const GEdge &ge = edges.at(sorted.at(k));
+                const qreal pos = qBound(lo + 2.0, firstPos + k * step, lo + span - 2.0);
+                QPointF ax;
+                if (isLR) {
+                    if (isStart)
+                        ri.s.setY(pos);
+                    else
+                        ri.t.setY(pos);
+                    const qreal dirS = (ri.t.x() >= ri.s.x()) ? 1.0 : -1.0;
+                    ax = QPointF(dirS, 0);
+                } else {
+                    if (isStart)
+                        ri.s.setX(pos);
+                    else
+                        ri.t.setX(pos);
+                    const qreal dirS = (ri.t.y() >= ri.s.y()) ? 1.0 : -1.0;
+                    ax = QPointF(0, dirS);
+                }
+                ri.outDir = ax;
+                ri.inDir = ax;
+                // 与单边一致：两端各留轴向直线引导段，三次贝塞尔只连引导段之间的部分
+                ri.leadS = symbolLength(ge.tailHead, ge.erTailCode);
+                ri.leadT = symbolLength(ge.head, ge.erHeadCode);
+                const QPointF p1 = ri.s + ax * ri.leadS;
+                const QPointF p2 = ri.t - ax * ri.leadT;
+                const qreal span2 = isLR ? qAbs(p2.x() - p1.x()) : qAbs(p2.y() - p1.y());
+                const qreal d = qMax<qreal>(8.0, span2 * 0.45);
+                ri.cp1 = p1 + ax * d;
+                ri.cp2 = p2 - ax * d;
+                // 错开锚点后统一走三次贝塞尔（两端切线严格沿主轴法线），并同步折点数组
+                ri.cubic = true;
+                ri.pts = {ri.s, ri.t};
+            }
+        };
+        for (auto it = erOut.begin(); it != erOut.end(); ++it)
+            spreadAnchors(it.value(), true);
+        for (auto it = erIn.begin(); it != erIn.end(); ++it)
+            spreadAnchors(it.value(), false);
+    }
+
+    // 同源扇形发散 / 同目标扇形收敛：同一判定节点分出多条相邻层曲线时，从同一个出口锚点出发，
+    // 按各自目标方位给不同的起始控制点方向（扇形放射状散开），避免三条线平行挤在一起。
+    {
+        QHash<int, QVector<int>> outGroups, inGroups;
+        for (int ei = 0; ei < edges.size(); ++ei) {
+            if (edges[ei].back || edges[ei].from == edges[ei].to || !routes[ei].cubic
+                || routes[ei].sameRankDirect || routes[ei].isErRoute)
+                continue;
+            outGroups[routes[ei].fromNode].append(ei);
+            inGroups[routes[ei].toNode].append(ei);
+        }
+        for (auto it = outGroups.begin(); it != outGroups.end(); ++it) {
+            const QVector<int> &list = it.value();
+            if (list.size() < 2)
+                continue;
+            const QPointF s0 = routes[list.first()].s;
+            const QPointF outAx = routes[list.first()].outDir;
+            // 按目标在主轴法向上的投影排序：保证扇形展开顺序与目标左右顺序严格一致，不交叉
+            const QPointF perpDir = isLR ? QPointF(0, 1) : QPointF(1, 0);
+            QVector<int> sorted = list;
+            std::sort(sorted.begin(), sorted.end(), [&](int a, int b) {
+                const QPointF da = routes[a].t - s0, db = routes[b].t - s0;
+                return (da.x() * perpDir.x() + da.y() * perpDir.y()) < (db.x() * perpDir.x() + db.y() * perpDir.y());
+            });
+            for (int k = 0; k < sorted.size(); ++k) {
+                RouteInfo &ri = routes[sorted.at(k)];
+                // 起始方向 = 朝向各自目标的连线方向为主（70%）+ 主轴方向为辅（30%），三者一出口就朝各自目标散开
+                const QPointF toT = normalized(ri.t - s0);
+                QPointF dir1 = normalized(outAx * 0.3 + toT * 1.0);
+                if (dir1.manhattanLength() < 0.1)
+                    dir1 = outAx;
+                const qreal dS = qSqrt((ri.t - s0).x() * (ri.t - s0).x() + (ri.t - s0).y() * (ri.t - s0).y());
+                ri.cp1 = s0 + dir1 * qMax<qreal>(22.0, dS * 0.42);
+                // 末端严格沿主轴法线进框（箭头垂直入框，不斜擦）
+                const qreal dApproach = qMax<qreal>(16.0, (ri.t - ri.cp1).manhattanLength() * 0.4);
+                ri.cp2 = ri.t - outAx * dApproach;
+                ri.inDir = outAx;
+            }
+        }
+    }
+
+    // 同目标同类型多入边：类图合并为一条主干 + 一个箭头；其他合并子边不带箭头汇入汇流点
+    QVector<int> mergeGroupOf(edges.size(), -1);
+    struct MergeGroup {
+        int targetNode = -1;
+        int head = MermaidDiagram::HeadArrow;
+        int style = 0;
+        QPointF join, trunkT, dir;
+        QVector<int> members;
+    };
+    QVector<MergeGroup> mergeGroups;
+    if (allowMerge) {
+        QHash<QString, int> keyToGroup;
+        for (int ei = 0; ei < edges.size(); ++ei) {
+            const GEdge &e = edges[ei];
+            if (e.back || e.from == e.to || e.tailHead != MermaidDiagram::HeadNone || e.head == MermaidDiagram::HeadNone)
+                continue;
+            const int gFrom = e.headAtSource ? e.to : e.from;
+            const int gTo = e.headAtSource ? e.from : e.to;
+            if (nodes[gFrom].rank == nodes[gTo].rank)
+                continue;
+            const QString k = QStringLiteral("%1|%2|%3|%4")
+                                  .arg(gTo).arg(e.head).arg(e.style).arg(e.headAtSource ? 1 : 0);
+            if (!keyToGroup.contains(k)) {
+                keyToGroup.insert(k, int(mergeGroups.size()));
+                MergeGroup mg;
+                mg.targetNode = gTo;
+                mg.head = e.head;
+                mg.style = e.style;
+                mergeGroups.append(mg);
+            }
+            const int gi = keyToGroup.value(k);
+            mergeGroups[gi].members.append(ei);
+            mergeGroupOf[ei] = gi;
+        }
+        for (int gi = mergeGroups.size() - 1; gi >= 0; --gi) {
+            if (mergeGroups[gi].members.size() < 2) {
+                for (int ei : mergeGroups[gi].members)
+                    mergeGroupOf[ei] = -1;
+                mergeGroups.removeAt(gi);
+            }
+        }
+        QVector<int> remap(edges.size(), -1);
+        for (int gi = 0; gi < mergeGroups.size(); ++gi) {
+            for (int ei : mergeGroups[gi].members)
+                remap[ei] = gi;
+        }
+        mergeGroupOf = remap;
+
+        // 每组从目标框按平均源位置方向引出主干，汇流点距框 36px
+        for (MergeGroup &mg : mergeGroups) {
+            QRectF targetR = out->m_nodes.at(mg.targetNode).rect;
+            QPointF avgS(0, 0);
+            for (int ei : mg.members)
+                avgS += routes[ei].s;
+            avgS /= mg.members.size();
+            // axisFromBox：从目标框指向汇流点（外侧）的方向；mg.dir 指向目标框内 = -axisFromBox
+            QPointF axisOut = isLR ? QPointF(1, 0) : QPointF(0, 1);
+            if (isLR)
+                axisOut = (avgS.x() < targetR.center().x()) ? QPointF(-1, 0) : QPointF(1, 0);
+            else
+                axisOut = (avgS.y() < targetR.center().y()) ? QPointF(0, -1) : QPointF(0, 1);
+            mg.trunkT = anchorOnShape(out->m_nodes.at(mg.targetNode), axisOut);
+            mg.join = mg.trunkT + axisOut * 32.0;
+            mg.dir = -axisOut; // 指向目标框内（箭头朝向目标）
+        }
+    }
+
+    QVector<QPainterPath> edgePaths;
+    QVector<bool> edgeLabelEnabled;
+
+    auto buildOneEdge = [&](const GEdge &e, const QVector<QPointF> &rawPts, int head, int erH, int erT,
+                            int tailHead, bool allowLabel, bool isSelfFlag, const RouteInfo *curveRi = nullptr) {
         MermaidDiagram::EdgeDraw ed;
         ed.style = MermaidDiagram::EdgeStyle(e.style);
-        ed.head = e.head;
-        ed.path.moveTo(s);
-        ed.path.cubicTo(c1, c2, t);
-        ed.tip = t;
-        ed.dir = normalized(t - c2);
-        if (e.label.isEmpty()) {
-            out->m_edges.append(ed);
+        ed.head = head;
+        ed.erHeadCode = erH;
+        ed.erTailCode = erT;
+        ed.tailHead = tailHead;
+        QVector<SegInfo> segs;
+        QVector<QPointF> verts;
+        QPointF startOutDir(0, 1), endDir(0, 1);
+        if (curveRi && curveRi->cubic) {
+            // ER 曲线两端可带轴向直线引导段（leadS / leadT）：路径 = 直段 + 三次贝塞尔 + 直段，
+            // 保证基数符号的整段占位（最长约 34px）都落在连线的直线上而不是弯走后的曲线上。
+            const QPointF outAx = normalized(curveRi->outDir);
+            const QPointF inAx = normalized(curveRi->inDir);
+            const QPointF p1 = curveRi->s + outAx * curveRi->leadS;
+            const QPointF p2 = curveRi->t - inAx * curveRi->leadT;
+            ed.path.moveTo(curveRi->s);
+            if (curveRi->leadS > 0.01)
+                ed.path.lineTo(p1);
+            ed.path.cubicTo(curveRi->cp1, curveRi->cp2, p2);
+            if (curveRi->leadT > 0.01)
+                ed.path.lineTo(curveRi->t);
+            ed.tip = curveRi->t;
+            ed.tailTip = curveRi->s;
+            endDir = normalized(p2 - curveRi->cp2);
+            const QPointF outD = normalized(curveRi->cp1 - p1);
+            startOutDir = outD;
+            ed.dir = endDir;
+            ed.tailDir = -startOutDir;
+            // 曲线没有直线段用于压线，标签统一走悬置候选（不与曲线相交）
+            segs.clear();
+            verts = {curveRi->s, curveRi->t};
+        } else {
+            buildPolyPath(rawPts, &ed.path, &segs, &verts);
+            ed.tip = verts.last();
+            ed.tailTip = verts.first();
+            for (int i = verts.size() - 2; i >= 0; --i) {
+                const QPointF d = verts.at(i + 1) - verts.at(i);
+                const qreal L = qSqrt(d.x() * d.x() + d.y() * d.y());
+                if (L > 0.5) { endDir = QPointF(d.x() / L, d.y() / L); break; }
+            }
+            for (int i = 0; i + 1 < verts.size(); ++i) {
+                const QPointF d = verts.at(i + 1) - verts.at(i);
+                const qreal L = qSqrt(d.x() * d.x() + d.y() * d.y());
+                if (L > 0.5) { startOutDir = QPointF(d.x() / L, d.y() / L); break; }
+            }
+            ed.dir = endDir;
+            ed.tailDir = -startOutDir; // 指向源框内部
+        }
+
+        // 主符号统一画在路径终点 head/tip/dir（路径已按符号所在端定向）。
+        // ER 连线保持贯通画到实体框边：乌鸦脚的中间那条腿就是连线本身，圆圈用背景色填充盖住穿线。
+
+        if (allowLabel)
+            ed.label = e.label;
+        out->m_edges.append(ed);
+        edgeLabelEnabled.append(allowLabel);
+        edgePaths.append(ed.path);
+        Q_UNUSED(segs); Q_UNUSED(verts);    };
+
+    // 汇流子边
+    for (int ei = 0; ei < edges.size(); ++ei) {
+        const GEdge &e = edges[ei];
+        if (mergeGroupOf[ei] < 0)
+            continue;
+        const MergeGroup &mg = mergeGroups[mergeGroupOf[ei]];
+        const int otherNode = e.headAtSource ? e.to : e.from;
+        const QPointF s = anchorOnShape(out->m_nodes.at(otherNode), normalized(mg.join - out->m_nodes.at(otherNode).rect.center()));
+        const QPointF j = mg.join;
+        QVector<QPointF> pts;
+        if (isLR) {
+            const qreal mx = s.x() + (j.x() - s.x()) * 0.5;
+            pts = (qAbs(s.y() - j.y()) < 2.0) ? QVector<QPointF>{s, j}
+                                              : QVector<QPointF>{s, QPointF(mx, s.y()), QPointF(mx, j.y()), j};
+        } else {
+            const qreal my = s.y() + (j.y() - s.y()) * 0.5;
+            pts = (qAbs(s.x() - j.x()) < 2.0) ? QVector<QPointF>{s, j}
+                                              : QVector<QPointF>{s, QPointF(s.x(), my), QPointF(j.x(), my), j};
+        }
+        GEdge ce = e; ce.headAtSource = false;
+        buildOneEdge(ce, pts, MermaidDiagram::HeadNone, 0, 0, MermaidDiagram::HeadNone, true, false);
+    }
+
+    // 汇流主干（箭头统一画在目标框一端 mg.trunkT，即路径终点）
+    for (const MergeGroup &mg : mergeGroups) {
+        const GEdge &e0 = edges[mg.members.first()];
+        GEdge ce = e0; ce.headAtSource = false;
+        buildOneEdge(ce, QVector<QPointF>{mg.join, mg.trunkT}, mg.head, 0, 0, MermaidDiagram::HeadNone, false, false);
+    }
+
+    // 普通边
+    for (int ei = 0; ei < edges.size(); ++ei) {
+        if (mergeGroupOf[ei] >= 0)
+            continue;
+        const GEdge &e = edges[ei];
+        if (routes[ei].sameRankDirect && e.headAtSource) {
+            // 同层边源框在右侧：翻转路径为 右 -> 左，使主符号自然落在终点（源框 e.from）
+            RouteInfo flipped = routes[ei];
+            flipped.s = flipped.t;
+            flipped.t = routes[ei].s;
+            flipped.cp1 = routes[ei].cp2;
+            flipped.cp2 = routes[ei].cp1;
+            const qreal spanX = qMax<qreal>(18.0, qAbs(flipped.t.x() - flipped.s.x()) * 0.45);
+            flipped.cp1 = QPointF(flipped.s.x() - spanX, flipped.s.y());
+            flipped.cp2 = QPointF(flipped.t.x() + spanX, flipped.t.y());
+            buildOneEdge(e, flipped.pts, e.head, e.erHeadCode, e.erTailCode, e.tailHead, true, false, &flipped);
+        } else {
+            buildOneEdge(e, routes[ei].pts, e.head, e.erHeadCode, e.erTailCode, e.tailHead, true,
+                         e.from == e.to, routes[ei].cubic ? &routes[ei] : nullptr);
+        }
+    }
+
+    // 边标签放置（净空居中原则）：
+    //   把标签放在「自己连线扣除两端符号占位后的净线段」正中，标签底片（不透明背景色）盖在线上、线段从两侧整齐进出。
+    //   只有当净空段不足以容下标签时，才允许沿本线在很小范围（不超过净空段长度）内移动中心避开方框/其它标签；
+    //   绝不为「躲避邻线」把标签推到圆圈头顶或压到别的方框边。
+    QVector<QRectF> placedLabels;
+    QVector<QRectF> labelObstacles;
+    for (const auto &nd : out->m_nodes)
+        labelObstacles.append(nd.rect.adjusted(-2, -2, 2, 2));
+    auto symZoneF = [](const QPointF &p0, const QPointF &d, qreal len) {
+        const QPointF in = normalized(d);
+        const QPointF a = p0, b = p0 - in * len;
+        return QRectF(QPointF(qMin(a.x(), b.x()), qMin(a.y(), b.y())),
+                      QPointF(qMax(a.x(), b.x()) + 1, qMax(a.y(), b.y()) + 1)).adjusted(-2, -2, 2, 2);
+    };
+    QVector<QRectF> allSymObs;
+    for (const auto &e : out->m_edges) {
+        const qreal hs = symbolLength(e.head, e.erHeadCode);
+        const qreal ts = symbolLength(e.tailHead, e.erTailCode);
+        if (hs > 0) allSymObs.append(symZoneF(e.tip, e.dir, hs));
+        if (ts > 0) allSymObs.append(symZoneF(e.tailTip, e.tailDir, ts));
+    }
+
+    QVector<int> labelOrder;
+    for (int edi = 0; edi < out->m_edges.size(); ++edi)
+        if (edgeLabelEnabled.at(edi) && !out->m_edges.at(edi).label.isEmpty())
+            labelOrder.append(edi);
+    // 宽标签先占位（它更难挪动），窄标签沿各自连线中段微调避让宽标签，保证每个标签都待在自己的连线上
+    std::sort(labelOrder.begin(), labelOrder.end(), [&](int a, int b) {
+        return fm.horizontalAdvance(out->m_edges.at(a).label) > fm.horizontalAdvance(out->m_edges.at(b).label);
+    });
+    for (int edi : labelOrder) {
+        MermaidDiagram::EdgeDraw &ed = out->m_edges[edi];
+        const QString txt = ed.label;
+        if (txt.isEmpty())
+            continue;
+        const QPainterPath &path = edgePaths.at(edi);
+        const qreal L = qMax<qreal>(1.0, path.length());
+        QSizeF ls = measureLabel(txt, fm, 160);
+        ls += QSizeF(8, 2);
+
+        // 两端符号占用弧长：普通三角 14、菱形 17、箭头 11、ER 符号（圆圈外沿 33）；
+        // 端点框缘还有圆角余量，另加 2px 安全边距
+        const qreal hOcc = symbolLength(ed.head, ed.erHeadCode) + 3.0;
+        const qreal tOcc = symbolLength(ed.tailHead, ed.erTailCode) + 3.0;
+        qreal uMin = qBound<qreal>(0.04, tOcc / L, 0.4);
+        qreal uMax = qBound<qreal>(0.6, 1.0 - hOcc / L, 0.96);
+        if (uMin > uMax) {
+            // 线太短两端符号占位重叠：退回 0.35..0.65 中点区
+            uMin = 0.35;
+            uMax = 0.65;
+        }
+
+        auto symZone = [](const QPointF &p0, const QPointF &d, qreal len) {
+            const QPointF in = normalized(d);
+            const QPointF a = p0, b = p0 - in * len;
+            return QRectF(QPointF(qMin(a.x(), b.x()), qMin(a.y(), b.y())),
+                          QPointF(qMax(a.x(), b.x()) + 1, qMax(a.y(), b.y()) + 1)).adjusted(-1, -1, 1, 1);
+        };
+        QVector<QRectF> symObs;
+        const qreal hs = symbolLength(ed.head, ed.erHeadCode);
+        const qreal ts = symbolLength(ed.tailHead, ed.erTailCode);
+        if (hs > 0) symObs.append(symZone(ed.tip, ed.dir, hs));
+        if (ts > 0) symObs.append(symZone(ed.tailTip, ed.tailDir, ts));
+
+        auto hitsSymOrBox = [&](const QRectF &r) {
+            for (const QRectF &z : symObs) if (r.intersects(z)) return true;
+            for (const QRectF &z : allSymObs) if (r.intersects(z)) return true;
+            for (const QRectF &ob : labelObstacles) if (r.intersects(ob)) return true;
+            return false;
+        };
+        auto hitsLabel = [&](const QRectF &r) {
+            for (const QRectF &ob : placedLabels)
+                if (ob.intersects(r.adjusted(-6, -3, 6, 3)))
+                    return true;
+            return false;
+        };
+        auto otherWireHits = [&](const QRectF &r) -> int {
+            Q_UNUSED(r);
+            return 0;
+        };
+
+        const qreal uMid = (uMin + uMax) * 0.5;
+        // ER 关系名按官方惯例放在连线正上方净空处（不骑线遮断连线、不压两端基数符号），放不下再放下方
+        if (isEr) {
+            auto touchesOtherWire = [&](const QRectF &r) {
+                const QRectF pad = r.adjusted(-4, -4, 4, 4);
+                for (int wj = 0; wj < edgePaths.size(); ++wj) {
+                    if (wj == edi)
+                        continue;
+                    for (int k = 0; k <= 60; ++k)
+                        if (pad.contains(edgePaths.at(wj).pointAtPercent(k / 60.0)))
+                            return true;
+                }
+                return false;
+            };
+            bool placedAbove = false;
+            for (qreal sgn : {1.0, -1.0}) { // sgn=+1 先试上方，放不下再试下方
+                for (int k = 0; k <= 24 && !placedAbove; ++k) {
+                    const qreal u = uMid + (k % 2 == 0 ? 1.0 : -1.0) * ((k + 1) / 2) / 24.0 * (uMax - uMin) * 0.5;
+                    const qreal uu = qBound(uMin, u, uMax);
+                    const QPointF bp = path.pointAtPercent(uu);
+                    const QPointF tang = normalized(path.pointAtPercent(qMin(1.0, uu + 0.03))
+                                                    - path.pointAtPercent(qMax(0.0, uu - 0.03)));
+                    QPointF nrm(-tang.y(), tang.x());
+                    if (nrm.y() > 0 || (qFuzzyIsNull(nrm.y()) && nrm.x() > 0))
+                        nrm = -nrm; // nrm 指向上方
+                    const QPointF c = bp + nrm * (sgn * (ls.height() * 0.5 + 8.0));
+                    const QRectF r(QPointF(c.x() - ls.width() / 2.0, c.y() - ls.height() / 2.0), ls);
+                    if (!hitsSymOrBox(r) && !hitsLabel(r) && !touchesOtherWire(r)) {
+                        ed.labelRect = r;
+                        placedLabels.append(r);
+                        placedAbove = true;
+                    }
+                }
+                if (placedAbove)
+                    break;
+            }
+            if (placedAbove)
+                continue;
+        }
+        struct Cand { qreal u; double score; };
+        double bestScore = 1e18;
+        QPointF bestCenter;
+        bool foundBest = false;
+        for (int k = 0; k <= 60; ++k) {
+            // 按离净空段中点由近到远遍历
+            const int stepIdx = (k + 1) / 2;
+            const qreal frac = (k % 2 == 1 ? -1.0 : 1.0) * (qreal(stepIdx) / 30.0);
+            const qreal u = qBound(uMin, uMid + frac * (uMax - uMin) * 0.5, uMax);
+            const QPointF c = path.pointAtPercent(u);
+            const QRectF r(QPointF(c.x() - ls.width() / 2.0, c.y() - ls.height() / 2.0), ls);
+            if (hitsSymOrBox(r) || hitsLabel(r))
+                continue;
+            // 只按离净空段中点的距离排序，绝不为了躲别的连线把标签推离自己的连线中点
+            const double score = qAbs(u - uMid) / qMax<qreal>(0.01, uMax - uMin) * 100.0;
+            if (score < bestScore) {
+                bestScore = score;
+                bestCenter = c;
+                foundBest = true;
+            }
+        }
+
+        if (foundBest) {
+            ed.labelRect = QRectF(QPointF(bestCenter.x() - ls.width() / 2.0,
+                                          bestCenter.y() - ls.height() / 2.0), ls);
+            placedLabels.append(ed.labelRect);
             continue;
         }
-        QSizeF ls = measureLabel(e.label, fm, 160);
-        // 标签底片四周留白，避免文字贴着边框或被连线穿过
-        ls += QSizeF(14, 8);
-        const QPointF mid = s * 0.125 + c1 * 0.375 + c2 * 0.375 + t * 0.125;
-        QRectF lr;
-        placeLabel(ls, mid, obstacles, &lr);
-        obstacles.append(lr.adjusted(-4, -4, 4, 4));
-        // 标签底片不要贴到节点上：与障碍物冲突时已经在 placeLabel 中避让
-        ed.label = e.label;
-        ed.labelRect = lr;
-        out->m_edges.append(ed);
+
+        // 本线净空段放不下（比如多条入边共用短段、全部压到同一标签）：才允许在本线中点旁做最小悬置偏移，
+        // 偏移距离从小到大搜索，保证紧贴本线中点且不压其它标签、不碰方框与符号
+        // 悬置候选：在曲线中点附近的法线方向小幅外移（左右两侧交替尝试），要求不碰符号/方框/其它标签且不压别的线
+        const QPointF mid = path.pointAtPercent(0.5);
+        QRectF hoverRect;
+        bool foundHover = false;
+        auto wireNearRect = [&](const QRectF &r) {
+            for (int wj = 0; wj < edgePaths.size(); ++wj) {
+                if (wj == edi)
+                    continue;
+                for (int k = 0; k <= 50; ++k)
+                    if (r.contains(edgePaths.at(wj).pointAtPercent(k / 50.0)))
+                        return true;
+            }
+            return false;
+        };
+        for (qreal dist : {ls.height() * 0.5 + 5.0, 22.0, 30.0, 40.0, 52.0}) {
+            for (qreal sgn : {1.0, -1.0}) {
+                for (qreal u : {0.5, 0.62, 0.38}) {
+                    const QPointF bp = path.pointAtPercent(u);
+                    const QPointF tang = normalized(path.pointAtPercent(qMin(1.0, u + 0.03))
+                                                    - path.pointAtPercent(qMax(0.0, u - 0.03)));
+                    QPointF nrm(-tang.y(), tang.x());
+                    if (nrm.y() > 0 || (qFuzzyIsNull(nrm.y()) && nrm.x() > 0))
+                        nrm = -nrm;
+                    const QPointF c = bp + nrm * (sgn * dist);
+                    const QRectF r(QPointF(c.x() - ls.width() / 2.0, c.y() - ls.height() / 2.0), ls);
+                    if (!hitsSymOrBox(r) && !hitsLabel(r) && !wireNearRect(r)) {
+                        hoverRect = r;
+                        foundHover = true;
+                        break;
+                    }
+                }
+                if (foundHover) break;
+            }
+            if (foundHover) break;
+        }
+        if (!foundHover) {
+            // 扫 2D 网格找不重叠空位（限制在半径 110px 内）
+            for (int rad = 40; rad <= 120 && !foundHover; rad += 20) {
+                for (int ang = 0; ang < 24 && !foundHover; ++ang) {
+                    const qreal a = ang * 6.2831853 / 24.0;
+                    const QPointF c(mid.x() + qCos(a) * rad, mid.y() + qSin(a) * rad);
+                    const QRectF r(QPointF(c.x() - ls.width() / 2.0, c.y() - ls.height() / 2.0), ls);
+                    if (!hitsSymOrBox(r) && !hitsLabel(r) && !wireNearRect(r)) {
+                        hoverRect = r;
+                        foundHover = true;
+                    }
+                }
+            }
+        }
+        if (!foundHover)
+            hoverRect = QRectF(QPointF(mid.x() - ls.width() / 2.0, mid.y() - ls.height() - 6.0), ls);
+        ed.labelRect = hoverRect;
+        placedLabels.append(ed.labelRect);
     }
 
     // 标签可能超出边界：整体平移并扩大自然尺寸
@@ -610,6 +1318,7 @@ void layoutGraph(std::shared_ptr<MermaidDiagram> &out, QVector<GNode> &nodes, QV
         for (auto &ed : out->m_edges) {
             ed.path.translate(fix);
             ed.tip += fix;
+            ed.tailTip += fix;
             if (!ed.label.isEmpty())
                 ed.labelRect.translate(fix);
         }
@@ -1202,21 +1911,35 @@ std::shared_ptr<MermaidDiagram> buildSequence(const QStringList &lines, const QS
         return nullptr;
     }
 
+    // 边标签在 paint() 中以 m_fontPx - 1 字号绘制，因此测量也必须用同一字号，保证换行行数与高度完全一致
+    QFont labelFont(fontFamily);
+    labelFont.setPixelSize(qMax(9, pixelSize - 1));
+    const QFontMetricsF lfm(labelFont);
+    auto wrapSize = [](const QString &text, const QFontMetricsF &m, qreal wrapW) {
+        const QRectF br = m.boundingRect(QRectF(0, 0, wrapW, 1e6),
+                                        Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, text);
+        return QSizeF(qMax<qreal>(1.0, std::ceil(br.width())), qMax(m.lineSpacing(), std::ceil(br.height())));
+    };
+
     const int pn = int(parts.size());
     QVector<qreal> colW(pn, 0);
-    for (int i = 0; i < pn; ++i)
-        colW[i] = qMax<qreal>(96, measureLabel(parts[i].label, fm, 180).width() + 32);
-    const qreal colGap = 34;
-    const qreal pad = 16;
+    qreal boxH = qMax<qreal>(36, fm.lineSpacing() + 16);
+    for (int i = 0; i < pn; ++i) {
+        const QSizeF ps = wrapSize(parts[i].label, fm, 140);
+        colW[i] = qMax<qreal>(104, ps.width() + 28);
+        boxH = qMax(boxH, ps.height() + 16);
+    }
+    const qreal colGap = 56; // 加宽生命线间距，给相邻消息文字留出横向空间
+    const qreal pad = 18;
     QVector<qreal> cx(pn, 0);
     qreal cursor = pad;
     for (int i = 0; i < pn; ++i) {
         cx[i] = cursor + colW[i] / 2.0;
         cursor += colW[i] + colGap;
     }
-    const qreal naturalW = cursor - colGap + pad;
-    const qreal boxH = qMax<qreal>(34, fm.lineSpacing() + 16);
-    const qreal topY = pad;
+    const qreal baseNaturalW = cursor - colGap + pad;
+    qreal maxRight = baseNaturalW - pad;
+    const qreal boxTop = pad;
 
     auto result = std::make_shared<MermaidDiagram>();
     result->m_kind = QStringLiteral("sequence");
@@ -1225,62 +1948,61 @@ std::shared_ptr<MermaidDiagram> buildSequence(const QStringList &lines, const QS
 
     for (int i = 0; i < pn; ++i) {
         MermaidDiagram::BoxDraw b;
-        b.rect = QRectF(cx[i] - colW[i] / 2.0, topY, colW[i], boxH);
+        b.rect = QRectF(cx[i] - colW[i] / 2.0, boxTop, colW[i], boxH);
         b.text = parts[i].label;
         b.style = 0;
         result->m_boxes.append(b);
     }
 
-    qreal y = topY + boxH + 18;
-    const qreal rowH = qMax<qreal>(36, fm.lineSpacing() + 20);
+    // 垂直游标 y 永远指向下一个元素可用的顶部空白处，每个元素按自身实际高度推进，绝不重叠
+    qreal y = boxTop + boxH + 16;
     struct Frame {
         QString label;
         qreal startY;
         int depth;
+        int boxIndex;
     };
     QVector<Frame> frames;
     QVector<MermaidDiagram::BoxDraw> frameDraws;
 
     for (const SeqEvent &ev : events) {
         if (ev.type == 2) {
-            frames.append(Frame{ev.text, y - 2, int(frames.size())});
-            y += fm.lineSpacing() + 6;
+            MermaidDiagram::BoxDraw fb;
+            fb.style = 2;
+            fb.text = ev.text;
+            frameDraws.append(fb);
+            frames.append(Frame{ev.text, y, int(frames.size()), int(frameDraws.size()) - 1});
+            y += fm.lineSpacing() + 14;
             continue;
         }
         if (ev.type == 3) {
             if (!frames.isEmpty()) {
                 const Frame f = frames.takeLast();
-                MermaidDiagram::BoxDraw b;
-                const qreal inset = 6 + f.depth * 6;
-                b.rect = QRectF(pad - 2 + inset, f.startY, naturalW - pad * 2 + 4 - inset * 2, y - 4 - f.startY);
-                b.text = f.label;
-                b.style = 2;
-                frameDraws.append(b);
-                y += 8;
+                const qreal inset = 4 + f.depth * 8;
+                MermaidDiagram::BoxDraw &b = frameDraws[f.boxIndex];
+                b.rect = QRectF(pad - 4 + inset, f.startY, baseNaturalW - pad * 2 + 8 - inset * 2,
+                                qMax<qreal>(fm.lineSpacing() + 24, y - f.startY + 6));
+                y = b.rect.bottom() + 12;
             }
             continue;
         }
         if (ev.type == 1) {
-            const qreal textW = qMax<qreal>(80, measureLabel(ev.text, fm, 260).width());
-            qreal x0 = 0;
-            qreal x1 = 0;
-            if (ev.from == ev.to) {
-                x0 = cx[ev.from] - qMax<qreal>(70, textW / 2.0 + 14);
-                x1 = cx[ev.from] + qMax<qreal>(70, textW / 2.0 + 14);
-            } else {
-                x0 = cx[ev.from] - 24;
-                x1 = cx[ev.to] + 24;
-                if (x0 > x1)
-                    std::swap(x0, x1);
-            }
-            x0 = qBound(pad, x0, naturalW - pad - 40);
-            x1 = qBound(x0 + 40, x1, naturalW - pad);
+            // Note：按可用宽度换行测量真实文本高度，框高 = 文本高 + 上下留白，行距同步预留
+            const qreal mid = (cx[ev.from] + cx[ev.to]) * 0.5;
+            const qreal span = qAbs(cx[ev.to] - cx[ev.from]);
+            const qreal wrapW = qBound<qreal>(110, qMax<qreal>(200, span + 24), 280);
+            const QSizeF ls = wrapSize(ev.text, fm, wrapW);
+            const qreal w = qMax(ls.width() + 28, span > 0 ? span + 8 : 0);
+            qreal x0 = mid - w / 2.0;
+            if (x0 < pad) x0 = pad;
+            const qreal h = ls.height() + 18;
             MermaidDiagram::BoxDraw b;
-            b.rect = QRectF(x0, y, x1 - x0, rowH - 6);
+            b.rect = QRectF(x0, y, w, h);
             b.text = ev.text;
             b.style = 1;
             result->m_boxes.append(b);
-            y += rowH;
+            maxRight = qMax(maxRight, x0 + w);
+            y += h + 16;
             continue;
         }
         MermaidDiagram::EdgeDraw ed;
@@ -1288,55 +2010,75 @@ std::shared_ptr<MermaidDiagram> buildSequence(const QStringList &lines, const QS
         ed.head = ev.arrow ? MermaidDiagram::HeadArrow : MermaidDiagram::HeadNone;
         if (ev.from == ev.to) {
             const qreal x = cx[ev.from];
-            const qreal y0 = y + 8;
-            const qreal y1 = y + 26;
+            const qreal loopH = 26;
             const qreal xr = x + 44;
-            ed.path.moveTo(x, y0);
-            ed.path.lineTo(xr, y0);
-            ed.path.lineTo(xr, y1);
-            ed.path.lineTo(x + 2, y1);
-            ed.tip = QPointF(x + 2, y1);
+            QSizeF ls;
+            qreal lw = 0, lh = 0;
+            if (!ev.text.isEmpty()) {
+                const qreal availW = qMax<qreal>(100, qMin<qreal>(220, baseNaturalW - (xr + 8) - pad));
+                ls = wrapSize(ev.text, lfm, availW);
+                lw = ls.width() + 14;
+                lh = ls.height() + 6;
+            }
+            // 文字放在自消息环正上方，行带顶部完整预留文字高度，绝不侵入上一条消息
+            const qreal labelTop = y + 2;
+            const qreal loopTop = ev.text.isEmpty() ? (y + 8) : (labelTop + lh + 6);
+            ed.path.moveTo(x, loopTop);
+            ed.path.lineTo(xr, loopTop);
+            ed.path.lineTo(xr, loopTop + loopH);
+            ed.path.lineTo(x + 2, loopTop + loopH);
+            ed.tip = QPointF(x + 2, loopTop + loopH);
             ed.dir = QPointF(-1, 0);
-            const QSizeF ls = measureLabel(ev.text, fm, 180);
-            ed.label = ev.text;
-            ed.labelRect = QRectF(xr + 8, y0 - 4, ls.width() + 14, ls.height() + 6);
+            if (!ev.text.isEmpty()) {
+                ed.label = ev.text;
+                const qreal lx = x + 12 - lw * 0.25;
+                ed.labelRect = QRectF(lx, labelTop, lw, lh);
+            }
             result->m_edges.append(ed);
-            y += rowH + 14;
+            y = loopTop + loopH + 16;
             continue;
         }
-        const qreal y0 = y + rowH / 2.0;
-        const QPointF s(cx[ev.from], y0);
-        const QPointF t(cx[ev.to], y0);
+        // 普通跨生命线消息：先算多行文字高度，再把文字放在箭头线上方，整行高度 = 文字高 + 上下间距
+        const qreal xA = cx[ev.from], xB = cx[ev.to];
+        const qreal span = qAbs(xB - xA);
+        const qreal wrapW = qBound<qreal>(100, qMax<qreal>(150, span - 10), 240);
+        const QSizeF ls = ev.text.isEmpty() ? QSizeF() : wrapSize(ev.text, lfm, wrapW);
+        const qreal lh = ls.height() + 6;
+        const qreal yLine = y + (ls.width() > 0 ? (10 + lh + 8) : 18);
+        const QPointF s(xA, yLine);
+        const QPointF t(xB, yLine);
         ed.path.moveTo(s);
         ed.path.lineTo(t);
         ed.tip = t;
         ed.dir = normalized(t - s);
         if (!ev.text.isEmpty()) {
-            const QSizeF ls = measureLabel(ev.text, fm, 200);
-            const qreal midX = (s.x() + t.x()) / 2.0;
             ed.label = ev.text;
-            ed.labelRect = QRectF(midX - ls.width() / 2.0 - 7, y0 - ls.height() - 8,
-                                  ls.width() + 14, ls.height() + 6);
+            const qreal midX = (xA + xB) * 0.5;
+            ed.labelRect = QRectF(midX - ls.width() / 2.0 - 7, yLine - lh - 6, ls.width() + 14, lh);
         }
         result->m_edges.append(ed);
-        y += rowH;
+        y = yLine + 16;
     }
-    // 未闭合的块：补到末尾
     while (!frames.isEmpty()) {
         const Frame f = frames.takeLast();
-        MermaidDiagram::BoxDraw b;
-        const qreal inset = 6 + f.depth * 6;
-        b.rect = QRectF(pad - 2 + inset, f.startY, naturalW - pad * 2 + 4 - inset * 2, qMax<qreal>(rowH, y - f.startY));
-        b.text = f.label;
-        b.style = 2;
-        frameDraws.append(b);
+        const qreal inset = 4 + f.depth * 8;
+        MermaidDiagram::BoxDraw &b = frameDraws[f.boxIndex];
+        b.rect = QRectF(pad - 4 + inset, f.startY, baseNaturalW - pad * 2 + 8 - inset * 2,
+                        qMax<qreal>(fm.lineSpacing() + 24, y - f.startY));
+        y = b.rect.bottom() + 12;
     }
 
-    const qreal naturalH = y + pad;
-    for (MermaidDiagram::BoxDraw &fd : frameDraws)
+    // 若有超宽备注把右边撑出 baseNaturalW，同步加宽块框与总宽，避免右侧内容出界
+    const qreal naturalW = qMax(baseNaturalW, maxRight + pad);
+    const qreal extraW = naturalW - baseNaturalW;
+    const qreal naturalH = y + pad - 6;
+    for (MermaidDiagram::BoxDraw &fd : frameDraws) {
+        if (extraW > 0)
+            fd.rect.setWidth(fd.rect.width() + extraW);
         result->m_boxes.append(fd);
+    }
     for (int i = 0; i < pn; ++i)
-        result->m_lines.append(qMakePair(QLineF(cx[i], topY + boxH, cx[i], naturalH - pad), true));
+        result->m_lines.append(qMakePair(QLineF(cx[i], boxTop + boxH, cx[i], naturalH - pad + 6), true));
 
     result->m_naturalSize = QSizeF(naturalW, naturalH);
     result->m_scale = (maxWidth > 0 && naturalW > maxWidth) ? (maxWidth / naturalW) : 1.0;
@@ -1547,7 +2289,7 @@ std::shared_ptr<MermaidDiagram> buildClass(const QStringList &lines, const QStri
     result->m_fontPx = pixelSize;
     result->m_fontFamily = fontFamily;
     QVector<GGroup> noGroups;
-    layoutGraph(result, gnodes, gedges, noGroups, dir, font, fm, maxWidth);
+    layoutGraph(result, gnodes, gedges, noGroups, dir, font, fm, maxWidth, /*allowMerge=*/true);
     return result;
 }
 
@@ -1714,6 +2456,26 @@ std::shared_ptr<MermaidDiagram> buildState(const QStringList &lines, const QStri
 // ER 图
 // ---------------------------------------------------------------------------
 
+// ER 基数编码：
+//   1 = 恰好一 (|| / ||)   2 = 零或一 (|o / o|)   3 = 一或多 (}| / |{)   4 = 零或多 (}o / o{)
+// ER 基数编码：
+//   1 = 恰好一 (||)   2 = 零或一 (|o / o|)   3 = 一或多 (}| / |{)   4 = 零或多 (}o / o{)
+// 左右两端按各自基数独立编码，绘制时镜像对称。
+int erCardinalityCode(const QString &card, bool isLeftEnd)
+{
+    Q_UNUSED(isLeftEnd);
+    const QString t = card.trimmed();
+    const bool many = t.contains(QLatin1Char('{')) || t.contains(QLatin1Char('}'));
+    const bool zero = t.contains(QLatin1Char('o'));
+    if (many)
+        return zero ? 4 : 3;
+    if (zero)
+        return 2;
+    if (t.contains(QLatin1Char('|')))
+        return 1;
+    return 0;
+}
+
 std::shared_ptr<MermaidDiagram> buildEr(const QStringList &lines, const QString &fontFamily,
                                         int pixelSize, qreal maxWidth, QString *error)
 {
@@ -1744,6 +2506,7 @@ std::shared_ptr<MermaidDiagram> buildEr(const QStringList &lines, const QString 
     };
 
     QVector<GEdge> gedges;
+    QString dir = QStringLiteral("TD");
     QString currentEntity;
     bool inBlock = false;
     for (int i = 1; i < lines.size(); ++i) {
@@ -1763,6 +2526,13 @@ std::shared_ptr<MermaidDiagram> buildEr(const QStringList &lines, const QString 
                     a = a.mid(1, a.size() - 2);
                 ents[ei].attrs.append(a.trimmed());
             }
+            continue;
+        }
+        if (line.startsWith(QLatin1String("direction "))) {
+            const QString d = line.mid(10).trimmed().toUpper();
+            if (d == QLatin1String("LR") || d == QLatin1String("RL") || d == QLatin1String("BT")
+                || d == QLatin1String("TD") || d == QLatin1String("TB"))
+                dir = (d == QLatin1String("TB")) ? QStringLiteral("TD") : d;
             continue;
         }
         if (line.endsWith(QLatin1Char('{'))) {
@@ -1795,23 +2565,45 @@ std::shared_ptr<MermaidDiagram> buildEr(const QStringList &lines, const QString 
         if (sep < 0)
             continue;
         // 找到左右两侧实体的边界：卡片符号由 |、o、{、} 组成
-        auto splitSide = [](const QString &s, bool leftSide, QString *card, QString *name) {
+        // 只识别 Mermaid 合法的两字符基数标记（左端 `|o`/`}|`/`}o`，右端 `o|`/`|{`/`o{`，两端通用 `||` 及对称写法），
+        // 避免把实体名末尾的字母 `o` 误当成基数吞掉。
+        static const QStringList kCards = {
+            QStringLiteral("||"), QStringLiteral("|o"), QStringLiteral("o|"),
+            QStringLiteral("}|"), QStringLiteral("|{"), QStringLiteral("}o"), QStringLiteral("o{")
+        };
+        auto matchCardAt = [](const QString &text, int startPos, bool leftSide, QString *card, QString *name) {
+            const QString tail = text.mid(startPos);
+            for (const QString &c : kCards) {
+                if (!tail.startsWith(c))
+                    continue;
+                *card = c;
+                *name = leftSide ? text.left(startPos).trimmed() : tail.mid(c.size()).trimmed();
+                return true;
+            }
+            return false;
+        };
+        auto splitSide = [&](const QString &s, bool leftSide, QString *card, QString *name) {
             const QString t = s.trimmed();
-            int pos = leftSide ? t.size() : 0;
-            auto isCard = [](QChar c) {
-                return c == QLatin1Char('|') || c == QLatin1Char('o') || c == QLatin1Char('{')
-                       || c == QLatin1Char('}');
-            };
+            card->clear();
+            name->clear();
             if (leftSide) {
-                while (pos > 0 && isCard(t.at(pos - 1)))
-                    --pos;
-                *card = t.mid(pos);
-                *name = t.left(pos).trimmed();
+                if (t.size() >= 2 && matchCardAt(t, t.size() - 2, true, card, name))
+                    return;
+                if (t.endsWith(QLatin1Char('|'))) {
+                    *card = QStringLiteral("|");
+                    *name = t.left(t.size() - 1).trimmed();
+                    return;
+                }
+                *name = t;
             } else {
-                while (pos < t.size() && isCard(t.at(pos)))
-                    ++pos;
-                *card = t.left(pos);
-                *name = t.mid(pos).trimmed();
+                if (matchCardAt(t, 0, false, card, name))
+                    return;
+                if (t.startsWith(QLatin1Char('|'))) {
+                    *card = QStringLiteral("|");
+                    *name = t.mid(1).trimmed();
+                    return;
+                }
+                *name = t;
             }
         };
         QString lcard, lname, rcard, rname;
@@ -1826,12 +2618,9 @@ std::shared_ptr<MermaidDiagram> buildEr(const QStringList &lines, const QString 
         e.to = b;
         e.label = label;
         e.style = dotted ? 1 : 0;
-        if (rcard.contains(QLatin1Char('{')) || rcard.contains(QLatin1Char('}')))
-            e.head = MermaidDiagram::HeadCrow;
-        else if (rcard.contains(QLatin1Char('|')))
-            e.head = MermaidDiagram::HeadBar;
-        else
-            e.head = MermaidDiagram::HeadNone;
+        e.head = MermaidDiagram::HeadNone;
+        e.erHeadCode = erCardinalityCode(rcard, false);
+        e.erTailCode = erCardinalityCode(lcard, true);
         gedges.append(e);
     }
 
@@ -1857,7 +2646,7 @@ std::shared_ptr<MermaidDiagram> buildEr(const QStringList &lines, const QString 
     result->m_fontPx = pixelSize;
     result->m_fontFamily = fontFamily;
     QVector<GGroup> noGroups;
-    layoutGraph(result, gnodes, gedges, noGroups, QStringLiteral("TD"), font, fm, maxWidth);
+    layoutGraph(result, gnodes, gedges, noGroups, dir, font, fm, maxWidth, false, true);
     return result;
 }
 
@@ -2628,8 +3417,8 @@ std::shared_ptr<MermaidDiagram> buildJourney(const QStringList &lines, const QSt
         const QString name = normalizeLabel(t.left(c1));
         const QString rest = t.mid(c1 + 1);
         const int c2 = rest.indexOf(QLatin1Char(':'));
-        QString scoreTxt = c2 >= 0 ? rest.left(c2).trimmed() : rest.trimmed();
-        QString actors = c2 >= 0 ? normalizeLabel(rest.mid(c2 + 1)) : QString();
+        const QString scoreTxt = c2 >= 0 ? rest.left(c2).trimmed() : rest.trimmed();
+        const QString actors = c2 >= 0 ? normalizeLabel(rest.mid(c2 + 1)) : QString();
         bool ok = false;
         int score = scoreTxt.toInt(&ok);
         if (!ok)
@@ -2659,66 +3448,116 @@ std::shared_ptr<MermaidDiagram> buildJourney(const QStringList &lines, const QSt
     out->m_fontFamily = fontFamily;
 
     const qreal lh = fm.lineSpacing();
-    const qreal pad = 16;
-    const qreal targetW = maxWidth > 0 ? qBound<qreal>(340, maxWidth, 820) : 760;
+    const qreal pad = 14;
+    // 窄屏（手机竖屏）按版心宽度排版，所有内容严格限制在 [pad, targetW - pad] 内，不画到外面。
+    const qreal targetW = maxWidth > 0 ? qBound<qreal>(260, maxWidth, 820) : 760;
+    const qreal innerW = qMax<qreal>(80, targetW - pad * 2);
+
+    // 文字折行测量：所有标题、任务名、角色名都按分配宽度换行测高，杜绝超框。
+    auto wrappedSize = [&](const QString &text, const QFont &f, qreal width) -> QSizeF {
+        const QFontMetricsF m(f);
+        const QRectF br = m.boundingRect(QRectF(0, 0, qMax<qreal>(20, width), 100000),
+                                         Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, text);
+        return QSizeF(qMin<qreal>(width, qMax<qreal>(1, br.width())),
+                      qMax<qreal>(m.lineSpacing(), br.height()));
+    };
+
     qreal y = pad;
     if (!title.isEmpty()) {
+        QFont tf = font;
+        tf.setBold(true);
+        tf.setPixelSize(qMax(10, int(pixelSize * 1.12)));
+        const QSizeF ts = wrappedSize(title, tf, innerW);
         MermaidDiagram::TextDraw td;
-        td.rect = QRectF(pad, y, targetW - pad * 2, lh + 8);
+        td.rect = QRectF(pad, y, innerW, ts.height() + 6);
         td.text = title;
         td.role = 2;
         td.sizeScale = 1.12;
-        td.align = Qt::AlignLeft | Qt::AlignVCenter;
+        td.align = Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap;
         out->m_texts.append(td);
-        y += lh + 18;
+        y += td.rect.height() + 10;
     }
-    const qreal labelW = qBound<qreal>(180, targetW * 0.48, 320);
-    const qreal scoreX = pad + labelW + 18;
-    const qreal segW = 18;
+
+    // 竖向任务卡片布局（手机窄屏最稳）：
+    // 每个任务一张占满内宽的小卡片，卡片第一行是任务名称，第二行左侧 5 格评分条、右侧角色名。
+    // 所有元素宽度之和严格 <= 内宽，角色名超长时自动折行并加高卡片。
+    QFont actorFont = font;
+    actorFont.setPixelSize(qMax(9, int(pixelSize * 0.88)));
+    const qreal segW = 14;
     const qreal segGap = 4;
+    const qreal scoreW = 5 * segW + 4 * segGap;
+    const qreal innerGap = 10;
+
     for (const Stage &st : stages) {
         if (!st.name.isEmpty()) {
+            const QSizeF ss = wrappedSize(st.name, font, innerW);
             MermaidDiagram::TextDraw td;
-            td.rect = QRectF(pad, y, targetW - pad * 2, lh + 4);
+            td.rect = QRectF(pad, y, innerW, ss.height() + 4);
             td.text = st.name;
             td.role = 3;
-            td.align = Qt::AlignLeft | Qt::AlignVCenter;
+            td.align = Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap;
             out->m_texts.append(td);
-            y += lh + 10;
+            y += td.rect.height() + 6;
         }
         for (const Task &tk : st.tasks) {
-            const QSizeF ts = measureLabel(tk.name, fm, labelW - 24);
-            const qreal rowH = qMax<qreal>(34, ts.height() + 14);
-            MermaidDiagram::BoxDraw lbl;
-            lbl.rect = QRectF(pad, y, labelW, rowH);
-            lbl.text = tk.name;
-            lbl.style = 0;
-            out->m_boxes.append(lbl);
+            const qreal nameLineH = wrappedSize(tk.name, font, innerW - 20).height();
+            const qreal barRowH = qMax<qreal>(14, QFontMetricsF(actorFont).lineSpacing());
+            const bool hasActor = !tk.actors.isEmpty();
+            // 若角色区宽度足够（>= 32px）就放第二行右侧，否则角色单独占一行
+            const qreal actorsAvailW = innerW - 24 - scoreW - innerGap;
+            const bool actorBeside = hasActor && actorsAvailW >= 36;
+            const qreal actorBelowW = innerW - 20;
+            const qreal actorH = hasActor
+                    ? (actorBeside ? wrappedSize(tk.actors, actorFont, actorsAvailW).height()
+                                   : wrappedSize(tk.actors, actorFont, actorBelowW).height())
+                    : 0;
+            const qreal cardH = nameLineH + 16 + barRowH + (actorBeside ? 0 : (hasActor ? actorH + 2 : 0)) + 6;
+
+            MermaidDiagram::BoxDraw card;
+            card.rect = QRectF(pad, y, innerW, cardH);
+            card.text = tk.name;
+            card.style = 0;
+            card.text.clear();
+            out->m_boxes.append(card);
+
+            // 任务名文字放在卡片上方区域
+            MermaidDiagram::TextDraw nameTd;
+            nameTd.rect = QRectF(pad + 10, y + 5, innerW - 20, nameLineH + 4);
+            nameTd.text = tk.name;
+            nameTd.role = 0;
+            nameTd.align = Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap;
+            out->m_texts.append(nameTd);
+
+            const qreal row2Y = y + 12 + nameLineH;
+            const qreal barY = row2Y + (barRowH - 10) / 2.0;
+            const qreal scoreX = pad + 10;
             for (int s = 0; s < 5; ++s) {
                 MermaidDiagram::BarDraw bd;
                 bd.slot = s < tk.score ? 0 : 4;
-                bd.rect = QRectF(scoreX + s * (segW + segGap), y + rowH / 2.0 - 5, segW, 10);
+                bd.rect = QRectF(scoreX + s * (segW + segGap), barY, segW, 10);
                 out->m_bars.append(bd);
             }
-            if (!tk.actors.isEmpty()) {
-                const qreal actorsX = scoreX + 5 * (segW + segGap) + 14;
-                const qreal actorsW = qMax<qreal>(60, targetW - pad - actorsX);
+
+            if (hasActor) {
                 MermaidDiagram::TextDraw td;
-                td.rect = QRectF(actorsX, y, actorsW, rowH);
+                if (actorBeside) {
+                    td.rect = QRectF(scoreX + scoreW + innerGap, row2Y - 2, actorsAvailW, barRowH + 4);
+                    td.align = Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap;
+                } else {
+                    td.rect = QRectF(pad + 10, row2Y + barRowH + 2, actorBelowW, actorH + 4);
+                    td.align = Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap;
+                }
                 td.text = tk.actors;
                 td.role = 1;
-                td.sizeScale = 0.9;
-                td.align = Qt::AlignLeft | Qt::AlignVCenter;
+                td.sizeScale = 0.88;
                 out->m_texts.append(td);
             }
-            y += rowH + 8;
+            y += cardH + 8;
         }
         y += 6;
     }
-    const qreal naturalW = targetW;
-    const qreal naturalH = y + pad;
-    out->m_naturalSize = QSizeF(naturalW, naturalH);
-    out->m_scale = (maxWidth > 0 && naturalW > maxWidth) ? (maxWidth / naturalW) : 1.0;
+    out->m_naturalSize = QSizeF(targetW, y + pad);
+    out->m_scale = (maxWidth > 0 && targetW > maxWidth) ? (maxWidth / targetW) : 1.0;
     return out;
 }
 
@@ -3772,69 +4611,111 @@ QVector<QColor> makePalette(const MermaidTheme &t)
             mix(t.accent, t.background, 0.3)};
 }
 
-void drawArrowHead(QPainter *p, const MermaidDiagram::EdgeDraw &ed, const MermaidTheme &theme,
-                   const QVector<QColor> &palette)
+// 画单个端点符号（不含主连线）。对非 ER 箭头：tip 是尖端，dir 是指向尖端的单位向量。
+// 对 ER 基数符号（erCode：1=恰好一 2=零或一 3=一或多 4=零或多）：tip 是实体框边缘点，dir 指向框内。
+void drawSingleHead(QPainter *p, const QPointF &tip, const QPointF &rawDir, int head, int erCode,
+                    const MermaidTheme &theme)
 {
-    Q_UNUSED(palette);
-    const QPointF dir = normalized(ed.dir);
+    const QPointF dir = normalized(rawDir);
     const QPointF perp(-dir.y(), dir.x());
-    switch (ed.head) {
-    case MermaidDiagram::HeadNone:
+    p->save();
+
+    auto strokeCircle = [&](const QPointF &c, qreal r) {
+        p->setPen(QPen(theme.edge, 1.3));
+        p->setBrush(QBrush(theme.background));
+        p->drawEllipse(c, r, r);
+    };
+    auto drawBar = [&](const QPointF &at, qreal halfH) {
+        p->setPen(QPen(theme.edge, 1.5));
+        p->drawLine(at + perp * halfH, at - perp * halfH);
+    };
+    if (erCode != 0) {
+        // tip 贴在实体框边缘，dir 指向框内，P(d) = tip - dir*d 沿连线离开实体框距离 d（单位：像素，14px 字号 1:1）。
+        // 对照官方未缩放渲染实测像素（框边 d=0）：圆圈下沿 y=170、框边 y=192，圆心距框 27px、半径 5.5px；
+        // 乌鸦脚尖距框 16px、左右脚落在框边半宽 9px（中间腿就是连线本身）。
+        auto drawCrow = [&]() {
+            // 官方像素实测几何（14px 字号 1:1）：
+            //   收拢尖距框 d=16.5，三条腿落在框边 d=0 处（横向 -9 / 0 / +9）；
+            //   外腿在 d=9 处横向约 ±5.5（外张微弧）。中间那条腿必须由符号自己画：
+            //   若靠连线充当，虚线关系（..）时中线变成断开的短划、曲线关系时连线在符号区已拐走，鸟爪就只剩两条腿。
+            const QPointF apex = tip - dir * 16.5;
+            const QPointF footL = tip + perp * 9.0;
+            const QPointF footR = tip - perp * 9.0;
+            const QPointF ctrlL = tip - dir * 9.0 + perp * 5.8;
+            const QPointF ctrlR = tip - dir * 9.0 - perp * 5.8;
+            QPainterPath cp;
+            cp.moveTo(apex);
+            cp.quadTo(ctrlL, footL);
+            cp.moveTo(apex);
+            cp.quadTo(ctrlR, footR);
+            cp.moveTo(apex);
+            cp.lineTo(tip); // 中线腿（与连线同轴，重合处只是同色叠画）
+            p->setPen(QPen(theme.edge, 1.35));
+            p->setBrush(Qt::NoBrush);
+            p->drawPath(cp);
+        };
+        p->setPen(QPen(theme.edge, 1.4));
+        if (erCode == 1) { // || 恰好一：两根竖线（距框 9 / 15，半长 8）
+            drawBar(tip - dir * 9.0, 8.0);
+            drawBar(tip - dir * 15.0, 8.0);
+        } else if (erCode == 2) { // |o / o| 零或一：靠框竖线 d=9，外侧空心圆（圆心 d=23，半径 5.5）
+            drawBar(tip - dir * 9.0, 8.0);
+            strokeCircle(tip - dir * 23.0, 5.5);
+        } else if (erCode == 3) { // |{ / }| 一或多：靠框乌鸦脚（尖 d=16.5），尖外侧竖线 d=25（之间露出 ~6px 连线）
+            drawCrow();
+            drawBar(tip - dir * 25.0, 8.0);
+        } else { // o{ / }o 零或多：靠框乌鸦脚（尖 d=16.5），尖外侧空心圆（圆心 d=28，圆下沿 22.5，之间露出 ~6px 连线）
+            drawCrow();
+            strokeCircle(tip - dir * 28.0, 5.5);
+        }
+        p->restore();
         return;
+    }
+
+    switch (head) {
+    case MermaidDiagram::HeadNone:
+        break;
     case MermaidDiagram::HeadArrow:
     case MermaidDiagram::HeadTriangle:
     case MermaidDiagram::HeadDiamond:
     case MermaidDiagram::HeadDiamondHollow: {
-        const bool hollow = ed.head == MermaidDiagram::HeadTriangle
-                            || ed.head == MermaidDiagram::HeadDiamondHollow;
-        qreal len = ed.head == MermaidDiagram::HeadTriangle ? 12 : 11;
-        qreal half = ed.head == MermaidDiagram::HeadTriangle ? 6 : 5.2;
-        if (ed.head == MermaidDiagram::HeadDiamond || ed.head == MermaidDiagram::HeadDiamondHollow) {
-            len = 16;
-            half = 5;
-        }
-        p->save();
-        if (ed.head == MermaidDiagram::HeadDiamond || ed.head == MermaidDiagram::HeadDiamondHollow) {
-            const QPointF mid = ed.tip - dir * (len / 2);
-            const QPointF back = ed.tip - dir * len;
+        const bool hollow = (head == MermaidDiagram::HeadTriangle || head == MermaidDiagram::HeadDiamondHollow);
+        if (head == MermaidDiagram::HeadDiamond || head == MermaidDiagram::HeadDiamondHollow) {
+            const qreal len = 16.0;
+            const qreal half = 5.0;
+            const QPointF mid = tip - dir * (len / 2.0);
+            const QPointF back = tip - dir * len;
             QPolygonF poly;
-            poly << ed.tip << mid + perp * half << back << mid - perp * half;
+            poly << tip << mid + perp * half << back << mid - perp * half;
             p->setPen(QPen(theme.edge, 1.4));
             p->setBrush(hollow ? QBrush(theme.background) : QBrush(theme.edge));
             p->drawPolygon(poly);
         } else {
-            const QPointF base = ed.tip - dir * len;
+            const qreal len = head == MermaidDiagram::HeadTriangle ? 13.0 : 11.0;
+            const qreal half = head == MermaidDiagram::HeadTriangle ? 6.5 : 5.2;
+            const QPointF base = tip - dir * len;
             QPolygonF poly;
-            poly << ed.tip << base + perp * half << base - perp * half;
+            poly << tip << base + perp * half << base - perp * half;
             p->setPen(hollow ? QPen(theme.edge, 1.4) : Qt::NoPen);
             p->setBrush(hollow ? QBrush(theme.background) : QBrush(theme.edge));
             p->drawPolygon(poly);
         }
-        p->restore();
-        return;
-    }
-    case MermaidDiagram::HeadCrow: {
-        p->save();
-        p->setPen(QPen(theme.edge, 1.4));
-        const QPointF base = ed.tip - dir * 10;
-        for (qreal s : {-1.0, 0.0, 1.0}) {
-            const QPointF end = base + perp * (s * 6.0);
-            p->drawLine(ed.tip, base + (end - base));
-        }
-        p->restore();
-        return;
-    }
-    case MermaidDiagram::HeadBar: {
-        p->save();
-        p->setPen(QPen(theme.edge, 1.4));
-        const QPointF base = ed.tip - dir * 6;
-        p->drawLine(base + perp * 5, base - perp * 5);
-        p->restore();
-        return;
+        break;
     }
     default:
-        return;
+        break;
     }
+    p->restore();
+}
+
+void drawArrowHead(QPainter *p, const MermaidDiagram::EdgeDraw &ed, const MermaidTheme &theme,
+                   const QVector<QColor> &palette)
+{
+    Q_UNUSED(palette);
+    if (ed.head != MermaidDiagram::HeadNone || ed.erHeadCode != 0)
+        drawSingleHead(p, ed.tip, ed.dir, ed.head, ed.erHeadCode, theme);
+    if (ed.tailHead != MermaidDiagram::HeadNone || ed.erTailCode != 0)
+        drawSingleHead(p, ed.tailTip, ed.tailDir, ed.tailHead, ed.erTailCode, theme);
 }
 
 } // namespace
@@ -3857,7 +4738,7 @@ void MermaidDiagram::paint(QPainter *p, const QPointF &topLeft, const MermaidThe
     auto slotColor = [&](int slot) { return palette.isEmpty() ? theme.accent : palette.at(qAbs(slot) % palette.size()); };
 
     // 0) subgraph 分组框
-    for (const GroupDraw &gd : m_groups) {
+    for (const MermaidDiagram::GroupDraw &gd : m_groups) {
         QColor fill = theme.nodeFill;
         fill.setAlpha(90);
         p->setPen(QPen(QColor(theme.edge.red(), theme.edge.green(), theme.edge.blue(), 170), 1.1,
@@ -3895,7 +4776,16 @@ void MermaidDiagram::paint(QPainter *p, const QPointF &topLeft, const MermaidThe
         p->drawPath(bd.path);
     }
 
-    // 3) 甘特条
+    // 旅程图的任务卡片框先画在评分条底层，避免卡片底色盖住评分条
+    if (m_kind == QLatin1String("journey")) {
+        for (const BoxDraw &b : m_boxes) {
+            p->setPen(QPen(theme.nodeBorder, 1.1));
+            p->setBrush(theme.nodeFill);
+            p->drawRoundedRect(b.rect, 5, 5);
+        }
+    }
+
+    // 3) 甘特条 / 旅程评分格
     for (const BarDraw &bd : m_bars) {
         p->setPen(Qt::NoPen);
         p->setBrush(slotColor(bd.slot));
@@ -3919,26 +4809,13 @@ void MermaidDiagram::paint(QPainter *p, const QPointF &topLeft, const MermaidThe
         p->setPen(pen);
         p->setBrush(Qt::NoBrush);
         p->drawPath(ed.path);
-        drawArrowHead(p, ed, theme, palette);
-    }
-
-    // 5) 边标签
-    QFont small = font;
-    small.setPixelSize(qMax(9, m_fontPx - 1));
-    p->setFont(small);
-    for (const EdgeDraw &ed : m_edges) {
-        if (ed.label.isEmpty())
-            continue;
-        p->setPen(Qt::NoPen);
-        p->setBrush(theme.background);
-        p->drawRoundedRect(ed.labelRect, 3, 3);
-        p->setPen(theme.muted);
-        p->drawText(ed.labelRect, Qt::AlignCenter | Qt::TextWordWrap, ed.label);
     }
 
     // 6) 框（参与者 / 备注 / 块框）
     p->setFont(font);
     for (const BoxDraw &b : m_boxes) {
+        if (m_kind == QLatin1String("journey"))
+            continue;
         if (b.style == 2) {
             p->setPen(QPen(theme.muted, 1.1));
             p->setBrush(Qt::NoBrush);
@@ -3960,7 +4837,7 @@ void MermaidDiagram::paint(QPainter *p, const QPointF &topLeft, const MermaidThe
         p->setBrush(fill);
         p->drawRoundedRect(b.rect, 4, 4);
         p->setPen(theme.text);
-        p->drawText(b.rect.adjusted(6, 2, -6, -2), Qt::AlignCenter | Qt::TextWordWrap, b.text);
+        p->drawText(b.rect.adjusted(8, 2, -8, -2), Qt::AlignCenter | Qt::TextWordWrap, b.text);
     }
 
     // 7) 节点
@@ -4092,7 +4969,10 @@ void MermaidDiagram::paint(QPainter *p, const QPointF &topLeft, const MermaidThe
             p->setPen(theme.accent);
         else
             p->setPen(theme.text);
-        p->drawText(td.rect, td.align, td.text);
+        int fl = td.align;
+        if (m_kind == QLatin1String("journey"))
+            fl |= Qt::TextWordWrap;
+        p->drawText(td.rect, fl, td.text);
     }
     p->setFont(font);
 
@@ -4109,6 +4989,23 @@ void MermaidDiagram::paint(QPainter *p, const QPointF &topLeft, const MermaidThe
             p->setBrush(slotColor(i));
             p->drawRoundedRect(sw, 2, 2);
         }
+    }
+
+    // 10) 箭头 / ER 基数符号与边标签最后绘制：标签底片为不透明主题底色盖在线上，文字清晰不被方框遮挡。
+    for (const EdgeDraw &ed : m_edges)
+        drawArrowHead(p, ed, theme, palette);
+
+    QFont small = font;
+    small.setPixelSize(qMax(9, m_fontPx - 1));
+    p->setFont(small);
+    for (const EdgeDraw &ed : m_edges) {
+        if (ed.label.isEmpty())
+            continue;
+        p->setPen(Qt::NoPen);
+        p->setBrush(theme.background);
+        p->drawRoundedRect(ed.labelRect, 3, 3);
+        p->setPen(theme.muted);
+        p->drawText(ed.labelRect, Qt::AlignCenter | Qt::TextWordWrap, ed.label);
     }
 
     p->restore();

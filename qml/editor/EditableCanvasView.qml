@@ -83,8 +83,9 @@ Item {
     // 不可滚动（内容不足一屏 / 高度表还没建好）一律按"在顶部"处理，
     // 不能算"到底"：启动时高度表还是 0，若 atBottom 为真会把锚点设成末行，
     // 联动把预览直接推到文末（首次打开预览停在底部）。
-    readonly property bool atTop: scrollMax <= 0.5 || canvas.contentY <= 0.5
-    readonly property bool atBottom: scrollMax > 0.5 && canvas.contentY >= scrollMax - 0.5
+    readonly property bool pinEndActive: canvas.pinEnd
+    readonly property bool atTop: !pinEndActive && (scrollMax <= 0.5 || canvas.contentY <= 0.5)
+    readonly property bool atBottom: pinEndActive || (scrollMax > 0.5 && canvas.contentY >= scrollMax - 0.5)
     // 视口内大致能放下几行（联动自检 / 光标可见性判定用）：按实测均值估。
     readonly property real visibleLines: Math.max(1, (height - padTop - padBottom)
                                                   / Math.max(1, canvas.measuredAvg()))
@@ -288,7 +289,7 @@ Item {
         let a;
         if (root.count <= 0) a = 0;
         else if (dragging ? dragAccY <= 0.5 : root.atTop) a = 0;
-        else if (dragging ? (dragLimit > 0 && dragAccY >= dragLimit - 0.5) : root.atBottom)
+        else if (dragging ? dragAtEnd : root.atBottom)
             a = root.count - 1;
         else a = firstLineF;
         if (Math.abs(a - syncAnchor) > 0.0005) syncAnchor = a;
@@ -299,6 +300,14 @@ Item {
         target: canvas
         function onContentYChanged() {
             root.lastMoveMs = Date.now();
+            root.refreshFirstLine();
+            root.refreshAnchor();
+        }
+        function onPinEndChanged() {
+            root.refreshFirstLine();
+            root.refreshAnchor();
+        }
+        function onTotalChanged() {
             root.refreshFirstLine();
             root.refreshAnchor();
         }
@@ -314,14 +323,48 @@ Item {
             root.syncAnchor = 0;
             root.refreshFirstLine();
             root.refreshAnchor();
+            // 内联 TextEdit 里还装着旧正文那一行的旧文本：不重新对齐的话，
+            // 重新加载后第一次按键会拿"旧行文本"去回写新正文的同一行，
+            // 刚刷出来的新内容会被旧行整行盖掉（用户报：点重新加载后一打字
+            // 内容又变回去了）。按当前光标所在行重新装字，不抢焦点。
+            if (root.inlineOpen && root.st && root.modelRef && root.modelRef.count > 0) {
+                const l = Math.max(0, Math.min(root.st.cursorLine, root.modelRef.count - 1));
+                root.openInlineEditor(l, root.st.cursorOffset, false);
+            }
         }
     }
 
     // ---- 定位 ----
     function setScrollY(y) {
-        // 夹取用画布的**活账**上限（和 C++ setContentY 真正夹的界限一致），
+        // 夹取用画布的**活账**上限（直接读 C++ getter，不经绑定缓存），
         // 不用 latchedTotal（迟滞值）—— 否则拖到底会差一截。
-        canvas.contentY = Math.max(0, Math.min(canvas.scrollMax, y));
+        canvas.contentY = Math.max(0, Math.min(Math.max(0, canvas.scrollMax), y));
+        if (root.dragging) {
+            if (canvas.pinEnd) { dragP = 1; dragAtEnd = true; }
+            else {
+                const mx = Math.max(0, canvas.scrollMax);
+                dragP = mx > 0.5 ? Math.max(0, Math.min(1, canvas.contentY / mx)) : 0;
+                dragAtEnd = false;
+            }
+            dragAccY = canvas.contentY;
+        }
+    }
+    // 按滚动进度百分比落位（联动同步用）：两端贴死 0 / 钉底，中段按活账上限比例。
+    function positionAtProgress(p) {
+        if (root.count <= 0)
+            return;
+        anchorFreezeUntil = Date.now() + 300;
+        const clamped = Math.max(0, Math.min(1, p));
+        if (clamped <= 0.0005) { scrollToStart(); return; }
+        if (clamped >= 0.9995) { scrollToEnd(); return; }
+        const mx = Math.max(0, canvas.scrollMax);
+        if (mx <= 0.5) { canvas.releaseEnd(); return; }
+        if (canvas.pinEnd)
+            canvas.releaseEnd();
+        setScrollY(clamped * mx);
+        root.refreshFirstLine();
+        root.refreshAnchor();
+        root.lineScrolled();
     }
     function scrollToStart() { setScrollY(0); }
     // 物理翻页键 / 音量键（移动端）：整屏滚一屏，不碰光标 ——
@@ -1402,55 +1445,82 @@ Item {
     property real dragAccY: 0
     onDraggingChanged: if (!root.dragging) root.refreshAnchor()
 
+    // 与 SelfDrawnView 完全一致的拖动模型：指针比例即滑块比例，拖到底当场钉底，
+    // 离开底立即释放并按活账上限精确落位，松手不做任何吸附/补偿跳转。
+    property real dragP: 0
+    property real dragGrabOff: -1
+    property bool dragAtEnd: false
+
+    function applyDragPixel(y) {
+        const liveH = thumbH;
+        const span = Math.max(1, track.height - liveH);
+        const grab = dragGrabOff >= 0 ? Math.min(liveH, Math.max(0, dragGrabOff)) : liveH / 2;
+        const p = Math.max(0, Math.min(1, (y - grab) / span));
+        dragP = p;
+        dragLimit = Math.max(1, canvas.scrollMax);
+        dragAtEnd = p >= 0.9995;
+        if (dragAtEnd) {
+            if (!canvas.pinEnd)
+                canvas.pinToEnd();
+            else
+                canvas.contentY = canvas.scrollMax;
+            dragAccY = canvas.scrollMax;
+        } else {
+            const mx = Math.max(0, canvas.scrollMax);
+            dragAccY = p * mx;
+            if (canvas.pinEnd)
+                canvas.releaseEnd();
+            canvas.contentY = Math.min(mx, dragAccY);
+        }
+    }
+
     function beginScrollDrag(y) {
         const liveY = thumbY, liveH = thumbH;
+        dragGrabOff = (y >= liveY - 4 && y <= liveY + liveH + 4) ? (y - liveY) : -1;
+        dragP = liveY / Math.max(1, track.height - liveH);
+        dragAtEnd = false;
         dragging = true;
         root.scrollDragStarted();
         root.closeInlineEditor();
         dragThumbH = liveH;
-        dragLimit = Math.max(1, root.scrollMax);
+        dragLimit = Math.max(1, canvas.scrollMax);
         dragK = dragLimit / Math.max(1, track.height - liveH);
         dragAccY = canvas.contentY;
         dragLastY = y;
-        const onThumb = y >= liveY - 4 && y <= liveY + liveH + 4;
-        if (!onThumb) dragToPixel((y - liveH / 2) / Math.max(1, track.height - liveH));
+        applyDragPixel(y);
     }
     function dragScrollTo(y) {
         if (!dragging) return;
-        const dy = y - dragLastY; dragLastY = y;
-        const magnet = Math.max(1, dragK * 1.5);
-        const liveMax = Math.max(dragLimit, root.scrollMax);
-        const atEdgeEnd = y >= track.height - 1, atEdgeTop = y <= 1;
-        if (dy === 0 && !atEdgeEnd && !atEdgeTop) return;
-        const next = dragAccY + dy * dragK;
-        if (atEdgeEnd || next >= dragLimit - magnet) { dragLimit = liveMax; dragAccY = dragLimit; }
-        else if (atEdgeTop || next <= magnet) dragAccY = 0;
-        else dragAccY = Math.max(0, Math.min(dragLimit, next));
-        root.setScrollY(dragAccY);
+        dragLastY = y;
+        applyDragPixel(y);
+        root.refreshFirstLine();
+        root.refreshAnchor();
         root.lineScrolled();
     }
     function dragToPixel(p) {
-        const ratio = Math.max(0, Math.min(1, p));
-        dragAccY = ratio * (dragLimit > 0 ? dragLimit : Math.max(1, root.scrollMax));
-        root.setScrollY(dragAccY);
+        if (!dragging) return;
+        const span = Math.max(1, track.height - thumbH);
+        const grab = dragGrabOff >= 0 ? dragGrabOff : thumbH / 2;
+        applyDragPixel(Math.max(0, Math.min(1, p)) * span + grab);
+        root.refreshFirstLine();
+        root.refreshAnchor();
         root.lineScrolled();
     }
     function endScrollDrag() {
         if (!dragging) return;
         dragging = false;
-        const lim = Math.max(1, dragLimit);
-        const snap = Math.max(24, dragK * 1.5);
-        if (dragAccY >= lim - snap) scrollToEnd();
-        else if (dragAccY <= snap) scrollToStart();
+        if (!canvas.pinEnd)
+            canvas.contentY = Math.min(Math.max(0, canvas.scrollMax), canvas.contentY);
+        root.refreshFirstLine();
+        root.refreshAnchor();
         root.scrollDragEnded();
     }
 
     readonly property real progress: {
-        if (dragging && dragLimit > 0) return Math.max(0, Math.min(1, dragAccY / dragLimit));
+        if (dragging) return dragP;
         if (root.atBottom && count > 0) return 1;
-        if (root.atTop) return 0;
-        if (scrollMax <= 0) return 0;
-        return Math.max(0, Math.min(1, viewTopAccounted / scrollMax));
+        if (root.atTop || scrollMax <= 0) return 0;
+        return Math.max(0, Math.min(1, canvas.contentY / Math.max(1, canvas.scrollMax)));
     }
     readonly property real thumbH: {
         if (dragging && dragThumbH > 0) return dragThumbH;
@@ -1458,14 +1528,7 @@ Item {
         if (t <= 0) return track.height;
         return Math.max(28, Math.min(track.height, track.height * canvas.viewportH / t));
     }
-    readonly property real thumbY: {
-        if (dragging && dragLimit > 0)
-            return (track.height - thumbH) * Math.min(1, Math.max(0, dragAccY / dragLimit));
-        if (root.atBottom && count > 0) return track.height - thumbH;
-        if (root.atTop) return 0;
-        if (scrollMax <= 0) return 0;
-        return (track.height - thumbH) * Math.min(1, Math.max(0, viewTopAccounted / scrollMax));
-    }
+    readonly property real thumbY: (track.height - thumbH) * root.progress
 
     // ---- 让边：和 SelfDrawnView 同一套滚动条几何 ----
     // 单栏编辑（viewMode=0）时这块画布贴着窗口右边，10px 滚动条贴在 parent.right 上

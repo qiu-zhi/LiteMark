@@ -17,14 +17,14 @@ LiteMark 在预览区原生渲染 ```` ```mermaid ```` 代码块。解析、布�
 
 | 类型 | 关键字 | 支持内容 |
 | --- | --- | --- |
-| 流程图 | `flowchart` / `graph` | TD / TB / BT / LR / RL 方向；矩形、圆角、胶囊、圆形、菱形、六边形、子流程、数据库、平行四边形节点；实线、虚线、粗线、带标签边、链式边、`&` 多节点、自环；`subgraph` 分组与 `direction` |
+| 流程图 | `flowchart` / `graph` | TD / TB / BT / LR / RL 方向；矩形、圆角、胶囊、圆形、菱形、六边形、子流程、数据库、平行四边形节点；实线、虚线、粗线、带标签边、链式边、`&` 多节点、自环；`subgraph` 分组与全局 `direction`（子图内 `direction` 忽略） |
 | 时序图 | `sequenceDiagram` | `participant` / `actor` 及 `as` 别名；`->>`、`-->>`、`->`、`-->` 消息与自消息；`Note over/left of/right of`；`loop` / `alt` / `opt` / `par` / `critical` / `break` / `rect` / `box` 块框 |
 | 类图 | `classDiagram` / `classDiagram-v2` | `class` 定义、成员属性与方法、`direction`；继承、组合、聚合、关联、依赖关系；类框含标题与成员行 |
 | 状态图 | `stateDiagram` / `stateDiagram-v2` | `[*]` 起止点、状态迁移与标签、`state "说明" as ID`、`state X { ... }`、`direction` |
-| ER 图 | `erDiagram` | 实体属性块；关系基数连线（`||`、`o{`、`}|` 等）、实线/虚线关系、关系标签 |
-| 饼图 | `pie` | `title`、`showData`、`"标签" : 数值`；扇区与图例 |
-| 甘特图 | `gantt` | `title`、`dateFormat`、`section`；任务 `id`、`after` 依赖、`d/w/h/m` 时长、`milestone`、`crit`；时间轴、网格、任务条 |
-| 思维导图 | `mindmap` | 缩进树、包裹语法（如 `root((LiteMark))`）、节点形状 |
+| ER 图 | `erDiagram` | 实体属性块与无属性简图；`direction TD/TB/LR/RL/BT`；两端 Crow's Foot 基数符号（`\|\|`、`\|o`/`o\|`、`\|{`/`}\|`、`o{`/`}o`，以及单竖线 `\|`）、实线 `--`（标识关系）与虚线 `..`（非标识关系）、关系标签 |
+| 饼图 | `pie` | `title`、`"标签" : 数值`；扇区与图例（图例固定显示百分比，`showData` 等指令忽略） |
+| 甘特图 | `gantt` | `title`、`dateFormat`、`section`；任务 `id`、`after` 依赖、`d/w/h/m` 时长、`milestone`；时间轴、网格、任务条（`done` / `active` / `crit` 可解析但不做特殊配色） |
+| 思维导图 | `mindmap` | 缩进树、包裹语法（如 `root((LiteMark))`）；根节点胶囊、子节点圆角框（包裹符号只用于提取文字，不区分节点形状） |
 | 时间轴 | `timeline` | `title`、`section`、时期与多事件条目 |
 | 用户旅程图 | `journey` / `userJourney` | `title`、`section`、任务、评分与角色 |
 | Git 图 | `gitGraph` | `commit`（含 `id:`）、`branch`、`checkout`、`merge` |
@@ -43,6 +43,8 @@ LiteMark 在预览区原生渲染 ```` ```mermaid ```` 代码块。解析、布�
 ## 已知限制
 
 - 布局采用简化的分层布局，复杂图可能出现边交叉或标签轻微重叠。
-- 时序图不区分 `else` 等分支样式，不绘制激活条；类图忽略嵌套类与 `note`；ER 图不绘制左端基数符号；甘特图不计算周末与 `excludes`。
+- 时序图不区分 `else` 等分支样式，不绘制激活条；类图忽略嵌套类与 `note`；甘特图不计算周末与 `excludes`，也不为 `crit` / `done` / `active` 绘制特殊配色。
+- 复合状态 `state X { ... }` 的内部状态按普通状态平铺展示，不绘制嵌套边框。
 - 不支持 Mermaid 的全部语法与全部图表类型；不在上述表格中的关键字会提示“暂不支持该图表类型”并降级显示。
-- 自检用例共 44 条（25 个通过用例、18 个拒绝用例、1 个缩放用例），可用 `LITEMARK_MERMAID_TEST=1` 运行。
+- 自检用例共 46 条，可用 `LITEMARK_MERMAID_TEST=1` 运行。
+- Chen 实体-关系画法（矩形实体 + 菱形关系 + 椭圆属性 + `1`/`N` 标注）与 `(min,max)` 基数区间标注法，可在 `flowchart` 中用 `{ }` 菱形、`( )` 椭圆、`---` 无箭头连线与 `--|1|` 标签直接绘制（见 `docs/mermaid-demo.md` 第 16~18 节）。

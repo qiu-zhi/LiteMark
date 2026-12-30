@@ -155,7 +155,7 @@ if (-not $VersionName) {
 if (-not $VersionCode) {
     if ($env:LITEMARK_ANDROID_VERSION_CODE) { $VersionCode = $env:LITEMARK_ANDROID_VERSION_CODE }
     elseif ($cacheVc) { $VersionCode = $cacheVc }
-    else { $VersionCode = "3" }
+    else { $VersionCode = "4" }
 }
 $vcNum = 0
 if (-not [int]::TryParse($VersionCode, [ref]$vcNum) -or $vcNum -lt 1) {

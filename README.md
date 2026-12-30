@@ -1,6 +1,6 @@
 # LiteMark
 
-轻量的本地 Markdown 编辑器，**Qt 6.12 + QML + C++** 原生实现（Windows 7 SP1 64 位兼容档位使用 Qt 5.15），不基于 Electron，不内嵌浏览器内核。
+跨平台的本地 Markdown 编辑器，**Qt 6.12、QML、C++** 实现（Windows 7 SP1 x64 使用 Qt 5.15），不基于 Electron，不内嵌浏览器内核，能打开大文件。
 
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Android-blue)
 ![qt](https://img.shields.io/badge/Qt-6.12%20%7C%205.15-41CD52)
@@ -10,11 +10,11 @@
 
 ## 为什么做这个
 
-有很多 Markdown 编辑器建立在 Electron 或 WebView 之上，内存占用过高。我想做一个轻快且相对省内存的本地编辑器：
+有很多 Markdown 编辑器建立在 Electron 或 WebView 之上，内存占用过高。我想做一个跨平台且相对省内存的本地编辑器：
 
 - **原生渲染**：界面与正文全部由 Qt 6 自绘，没有内嵌浏览器。
 - **大文件友好**：只保留一份文本，排版通过虚拟化渲染，只刷新可见行，1 GB 的 Markdown 文件也能快速打开；支持导出 PDF / DOCX，并针对大文档导出做了性能优化。
-- **墨水屏友好**：内置墨水屏模式，关掉所有动画与透明效果，配合物理翻页键和虚拟翻页键阅读，将容易吃灰的设备利用起来。
+- **墨水屏友好**：内置墨水屏模式，关掉所有动画与透明效果，配合物理翻页键和虚拟翻页键阅读。
 - **跨平台**：目前主打 Windows（64 位）和 Android；针对 Win7 SP1 64 位做了 Qt 5.15 适配（独立打包），暂未适配苹果与鸿蒙。
 
 ## 特性
@@ -41,36 +41,36 @@
   <img src="docs/images/mermaid/02-flowchart.png" width="45%" align="top" alt="流程图">
 </p>
 <p align="center">
-  <img src="docs/images/mermaid/03-git-graph.png" width="45%" align="top" alt="Git 图">
-  <img src="docs/images/mermaid/04-sankey-diagram.png" width="45%" align="top" alt="桑基图">
+  <img src="docs/images/mermaid/03-sankey-diagram.png" width="45%" align="top" alt="桑基图">
+  <img src="docs/images/mermaid/04-pie-chart.png" width="45%" align="top" alt="饼图">
 </p>
 <p align="center">
-  <img src="docs/images/mermaid/05-pie-chart.png" width="45%" align="top" alt="饼图">
-  <img src="docs/images/mermaid/06-class-diagram.png" width="45%" align="top" alt="类图">
+  <img src="docs/images/mermaid/05-class-diagram.png" width="45%" align="top" alt="类图">
+  <img src="docs/images/mermaid/06-gantt-chart.png" width="45%" align="top" alt="甘特图">
 </p>
 <p align="center">
-  <img src="docs/images/mermaid/07-gantt-chart.png" width="45%" align="top" alt="甘特图">
-  <img src="docs/images/mermaid/08-requirement-diagram.png" width="45%" align="top" alt="需求图">
+  <img src="docs/images/mermaid/07-requirement-diagram.png" width="45%" align="top" alt="需求图">
+  <img src="docs/images/mermaid/08-xychart.png" width="45%" align="top" alt="柱线组合图">
 </p>
 <p align="center">
-  <img src="docs/images/mermaid/09-xychart.png" width="45%" align="top" alt="柱线组合图">
-  <img src="docs/images/mermaid/10-mindmap.png" width="45%" align="top" alt="思维导图">
+  <img src="docs/images/mermaid/09-mindmap.png" width="45%" align="top" alt="思维导图">
+  <img src="docs/images/mermaid/10-timeline.png" width="45%" align="top" alt="时间轴">
 </p>
 <p align="center">
   <img src="docs/images/mermaid/11-journey.png" width="45%" align="top" alt="用户旅程图">
-  <img src="docs/images/mermaid/12-timeline.png" width="45%" align="top" alt="时间轴">
+  <img src="docs/images/mermaid/12-quadrant-chart.png" width="45%" align="top" alt="象限图">
 </p>
 <p align="center">
-  <img src="docs/images/mermaid/13-sequence-diagram.png" width="45%" align="top" alt="时序图">
-  <img src="docs/images/mermaid/14-er-diagram.png" width="45%" align="top" alt="ER 图">
+  <img src="docs/images/mermaid/13-er-diagram.png" width="45%" align="top" alt="ER 图">
+  <img src="docs/images/mermaid/14-sequence-diagram.png" width="45%" align="top" alt="时序图">
 </p>
 <p align="center">
-  <img src="docs/images/mermaid/15-quadrant-chart.png" width="45%" align="top" alt="象限图">
+  <img src="docs/images/mermaid/15-git-graph.png" width="45%" align="top" alt="Git 图">
 </p>
 
 ## 性能
 
-测试环境：Intel Ultra 7 155H、16 GB 内存、Windows 11；MinGW 13.1 64 位 + Ninja，Qt 6.12 Release。测试文档由 `tools/gen-bench-md.py` 生成，每种大小连跑 3 次取中位数；打开时间指从打开文件到第一帧正文显示。
+测试环境：Intel Ultra 7 155H、16+1T SSD、Windows 11；MinGW 13.1 64 位 + Ninja，Qt 6.12 Release。测试文档由 `tools/gen-bench-md.py` 生成，每种大小连跑 3 次取中位数；打开时间指从打开文件到第一帧正文显示。
 
 | 文件大小 | 打开到看见内容 | 读盘 | 解析 | 常驻内存 | 峰值内存 |
 | --- | --- | --- | --- | --- | --- |
@@ -83,8 +83,6 @@
 
 ## 下载
 
-> **备注**：当前还有部分 bug 在修复中，待问题解决后会重新打包并更新下载文件。
-
 前往 [Releases](../../releases) 页面下载：
 
 - **Windows 10 / 11（64 位）**：`LiteMark-Setup-0.1.0.exe`（安装版，Qt6）
@@ -93,7 +91,7 @@
 
 ### Windows 7 SP1 64 位补丁（按顺序装）
 
-Windows 7 仅支持 **64 位**。补丁文件不入库，按下面顺序从微软官方更新目录下载 **Windows 7 x64** 版本安装即可，**无需每步重启**（全部装完后再重启一次）：
+Windows 7 仅支持 **64 位**。补丁文件不入库，按下面顺序从微软官方更新目录下载 **Windows 7 x64** 版本安装即可，全部装完后再重启一次：
 
 1. [KB4490628](https://www.catalog.update.microsoft.com/Search.aspx?q=KB4490628)：服务堆栈更新（SSU）
 2. [KB4474419](https://www.catalog.update.microsoft.com/Search.aspx?q=KB4474419)：v3，SHA-2 代码签名支持
@@ -105,11 +103,11 @@ VC 运行库不能替代 KB4490628 / KB4474419；暂不支持 32 位 Windows。
 
 要求：CMake ≥ 3.21、C++20、Ninja（或 Make）。
 
-- **默认档位：Qt 6.8+**（实测 Qt 6.12，MinGW 64 位或 MSVC），用于 Windows 10/11（64 位）与 Android。
-- **Win7 兼容档位：Qt 5.15**（实测 Qt 5.15.2，MSVC 2019 64 位），用于 Windows 7 SP1 64 位，配置时传 `-DLITEMARK_USE_QT5=ON`。
+- **默认档位：Qt 6.12，MinGW 64 位或 MSVC，用于 Windows 10/11（64 位）与 Android。
+- **Win7 兼容：Qt 5.15.2，MSVC 2019 64 位，用于 Windows 7 SP1 64 位，配置时传 `-DLITEMARK_USE_QT5=ON`。
 
 ```bash
-# 默认档位（Qt 6.8+）
+# 默认档位（Qt 6.12）
 cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_PREFIX_PATH=<Qt安装目录>/6.12.0/mingw_64
 cmake --build build

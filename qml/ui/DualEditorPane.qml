@@ -564,6 +564,18 @@ Item {
             if (AppSettings.autoSaveSeconds > 0)
                 autoSaveTimer.restart();
         }
+        // 外部改动还等着用户确认（重新加载 / 保留当前内容）时绝不能自动保存：
+        // 内存里还是旧正文，一落盘就把别的程序刚写进去的内容盖掉 —— 用户再点
+        // 「重新加载」读回来的就是自己刚写回去的旧内容，看起来就是"点了没刷新"
+        //（用户 2026-12-29 反馈：AI 外部改文档，点重新加载内容没变，关掉重开才变）。
+        // 确认处理完（重新加载 → modified 变 false；保留当前内容 → 放掉待确认标记）
+        // 后，未保存的修改再按正常节奏恢复自动保存。
+        function onExternalChangePendingChanged() {
+            if (!pane.doc || pane.doc.externalChangePending)
+                return;
+            if (AppSettings.autoSaveSeconds > 0 && pane.doc.modified && !pane.doc.untitled)
+                autoSaveTimer.restart();
+        }
     }
 
     Timer {
@@ -571,7 +583,8 @@ Item {
         repeat: false
         interval: Math.max(1000, AppSettings.autoSaveSeconds * 1000)
         onTriggered: {
-            if (pane.doc && pane.doc.modified && !pane.doc.untitled)
+            if (pane.doc && pane.doc.modified && !pane.doc.untitled
+                    && !pane.doc.externalChangePending)
                 pane.doc.save();
         }
     }

@@ -138,12 +138,12 @@ if(ANDROID)
     # 图标走 android/res/drawable/icon.png（清单里写 @drawable/icon）。
     # 不要用 QT_ANDROID_APP_ICON：本机 Qt 6.12 会把它原样填进 android:icon
     # 属性，AAPT 报"路径与 icon 属性不兼容"。
-    # versionCode 必须随每次正式发布递增：已发布的 0.1.1 包 versionCode=2，默认 3 起。
+    # versionCode 必须随每次正式发布递增：此前 0.1.0 发布包为 3，本次默认 4。
     # 可通过 -DLITEMARK_ANDROID_VERSION_CODE=N 或环境变量 LITEMARK_ANDROID_VERSION_CODE 覆盖。
     if(DEFINED ENV{LITEMARK_ANDROID_VERSION_CODE} AND NOT "$ENV{LITEMARK_ANDROID_VERSION_CODE}" STREQUAL "")
         set(_litemark_default_vc "$ENV{LITEMARK_ANDROID_VERSION_CODE}")
     else()
-        set(_litemark_default_vc "3")
+        set(_litemark_default_vc "4")
     endif()
     set(LITEMARK_ANDROID_VERSION_CODE "${_litemark_default_vc}" CACHE STRING
         "Android versionCode (must strictly increase on every release)")
@@ -286,10 +286,12 @@ else()
         qml/compat/qt5/AppFolderDialog.qml)
 endif()
 
-# 应用内更新源：GitHub 或 Gitea 仓库地址（如 https://github.com/owner/LiteMark）。
-# 运行时可用环境变量 LITEMARK_UPDATE_REPO 或 settings.ini [updates] repo 覆盖。
-set(LITEMARK_UPDATE_REPO "http://localhost:3000/admin/LiteMark" CACHE STRING
-    "Default GitHub/Gitea repository URL used by in-app update checker")
+# 应用内更新源：仅 GitHub 仓库地址（如 https://github.com/owner/LiteMark）。
+# 更新源与版本号都在编译期注入，运行时不再读取 settings.ini 等外部配置。
+set(LITEMARK_UPDATE_REPO "https://github.com/qiu-zhi/LiteMark" CACHE STRING
+    "GitHub repository URL used by in-app update checker")
+set(LITEMARK_UPDATE_MIRROR_REPO "https://gitcode.com/u011186532/LiteMark" CACHE STRING
+    "GitCode mirror repository URL used as fallback download source")
 
 # 项目主页地址：显示在「关于」里，点击用系统浏览器打开。
 # 发其它镜像时可用 -DLITEMARK_PROJECT_URL=https://... 覆盖。
@@ -303,6 +305,7 @@ target_compile_definitions(LiteMark PRIVATE
     LITEMARK_BUILD_TYPE="$<CONFIG>"
     LITEMARK_QT_MAJOR=${LITEMARK_QT_MAJOR}
     LITEMARK_UPDATE_REPO="${LITEMARK_UPDATE_REPO}"
+    LITEMARK_UPDATE_MIRROR_REPO="${LITEMARK_UPDATE_MIRROR_REPO}"
     LITEMARK_PROJECT_URL="${LITEMARK_PROJECT_URL}"
 )
 if(LITEMARK_WORKSPACE_PROVIDER)
@@ -421,4 +424,3 @@ set_target_properties(LiteMark PROPERTIES
 )
 
 # 自检入口：build/LiteMark --selftest（渲染、保存、导出 PDF/DOCX）
-

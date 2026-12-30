@@ -2,45 +2,92 @@ import QtQuick 2.15
 import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
 import LiteMark
-// 应用内更新弹窗：展示新版本与更新内容；下载并强制通过 SHA-256 校验后，
-// 由用户明确点击「安装更新」才开始安装（不再自动倒计时强退应用）。
+
+// 应用内更新弹窗：
+//  - intro（点顶栏「更新」胶囊打开）：介绍新版本与更新说明，按钮「稍后」/「立即更新」；
+//    点「立即更新」后弹窗关闭、进入后台下载，进度由顶栏胶囊上的进度圈显示。
+//  - 下载过程中若用户主动点开弹窗：显示当前下载进度与「取消下载」/「后台下载」。
+//  - confirm（更新包下载完成后再次点顶栏按钮）：提示即将重启安装，用户确认后才启动安装器。
 Popup {
     id: dlg
     objectName: "updateDialog"
 
+    // "intro" | "confirm"
+    property string viewMode: "intro"
+    property bool closedByUser: false
     property string errorText: ""
 
     readonly property bool downloading: UpdateChecker.downloading
-    readonly property bool readyToInstall: UpdateChecker.readyToInstall
-    readonly property bool progressView: downloading || readyToInstall
+    readonly property bool readyToInstall: UpdateChecker.readyToInstall && !UpdateChecker.downloading
     readonly property bool hasNotes: UpdateChecker.releaseNotes.trim() !== ""
+    readonly property bool interrupted: UpdateChecker.downloadInterrupted
+
+    function fmtBytes(b) {
+        if (b <= 0) return "0 B";
+        if (b < 1024) return Math.round(b) + " B";
+        if (b < 1024 * 1024) return (b / 1024).toFixed(b < 10240 ? 1 : 0) + " KB";
+        if (b < 1024 * 1024 * 1024) return (b / 1048576).toFixed(1) + " MB";
+        return (b / 1073741824).toFixed(2) + " GB";
+    }
+
+
+    function openIntro() {
+        closedByUser = false;
+        errorText = "";
+        viewMode = UpdateChecker.readyToInstall ? "confirm" : "intro";
+        open();
+    }
+
+    function openConfirm() {
+        closedByUser = false;
+        errorText = "";
+        viewMode = "confirm";
+        open();
+    }
+
+    onOpened: closedByUser = false
 
     width: Math.min(460, parent ? parent.width - (Tokens.mobile ? 28 : 80) : 460)
     padding: 0
     modal: true
     focus: true
-    closePolicy: downloading ? Popup.NoAutoClose
-                             : (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
+    // 弹窗本身不阻塞后台下载：点空白 / Esc 关掉只是收起窗口，后台继续下。
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     anchors.centerIn: Overlay.overlay
-
-    onOpened: {
-        errorText = "";
-    }
 
     Connections {
         target: UpdateChecker
+        function onDownloadCancelled() {
+            // 用户主动取消下载：收起窗口即可，不报错、不重开旧窗口
+            if (dlg.opened)
+                dlg.close();
+        }
         function onDownloadChanged() {
             if (UpdateChecker.downloading)
                 dlg.errorText = "";
-        }
-        function onStatusChanged() {
-            const m = UpdateChecker.statusMessage;
-            if (m.indexOf("下载失败") === 0 || m.indexOf("安装包") === 0
-                    || m.indexOf("无法") === 0) {
-                dlg.errorText = m;
-            } else if (m.indexOf("已取消") >= 0 || UpdateChecker.downloading) {
+            if (dlg.opened && dlg.viewMode !== "confirm" && UpdateChecker.readyToInstall) {
+                dlg.viewMode = "confirm";
                 dlg.errorText = "";
             }
+        }
+        function onStatusChanged() {
+            if (UpdateChecker.downloadInterrupted)
+                return;
+            const m = UpdateChecker.statusMessage;
+            if (m.indexOf("下载失败") !== 0 && m.indexOf("无法") !== 0)
+                return;
+            // 主源失败不弹「下载失败」对话框；只有备用下载源失败才提示
+            if (!UpdateChecker.isMirrorSource && m.indexOf("GitCode") < 0)
+                return;
+            if (!dlg.opened) {
+                // 镜像源下载失败：直接打开带「重试下载」按钮的下载窗口，不弹只有「知道了」的死错误框
+                closedByUser = false;
+                errorText = m;
+                viewMode = "intro";
+                open();
+                return;
+            }
+            dlg.errorText = m;
         }
     }
 
@@ -59,11 +106,13 @@ Popup {
             Layout.topMargin: 22
             Layout.leftMargin: 24
             Layout.rightMargin: 24
-            text: dlg.readyToInstall
-                  ? "更新包已就绪"
-                  : (dlg.downloading
-                     ? "正在下载更新"
-                     : "发现新版本 " + UpdateChecker.latestVersion)
+            text: {
+                if (dlg.viewMode === "confirm" && dlg.readyToInstall)
+                    return "重启以更新到 " + UpdateChecker.latestVersion;
+                if (UpdateChecker.downloading)
+                    return "正在后台下载更新";
+                return "发现新版本 " + UpdateChecker.latestVersion;
+            }
             font.family: Tokens.uiFont
             font.pixelSize: 16
             font.weight: Font.DemiBold
@@ -76,30 +125,28 @@ Popup {
             Layout.topMargin: 6
             Layout.leftMargin: 24
             Layout.rightMargin: 24
-            text: "当前版本 " + AppInfo.version + "  →  " + UpdateChecker.latestVersion
+            text: {
+                if (dlg.viewMode === "confirm" && dlg.readyToInstall)
+                    return "更新包已下载并通过 SHA-256 校验，现在可以安装。确认后 LiteMark 会先退出当前窗口并启动安装程序。";
+                if (UpdateChecker.downloading)
+                    return "下载在后台继续，你可以关闭此窗口并正常使用 LiteMark。";
+                return "当前版本 " + AppInfo.version + "  →  " + UpdateChecker.latestVersion;
+            }
             font.family: Tokens.uiFont
             font.pixelSize: 12
             color: Tokens.ink3
+            lineHeight: 1.5
             wrapMode: Text.WordWrap
         }
 
-        // ---- 更新内容 ----
+        // ---- 更新说明（介绍页展示） ----
         ColumnLayout {
             Layout.fillWidth: true
-            Layout.topMargin: 16
+            Layout.topMargin: 12
             Layout.leftMargin: 24
             Layout.rightMargin: 24
-            spacing: 10
-            visible: !dlg.progressView
-
-            Text {
-                Layout.fillWidth: true
-                visible: dlg.hasNotes
-                text: "更新内容"
-                font.family: Tokens.uiFont
-                font.pixelSize: 11
-                color: Tokens.ink3
-            }
+            spacing: 8
+            visible: dlg.viewMode === "intro" && !UpdateChecker.downloading && dlg.errorText === ""
 
             Flickable {
                 id: notesFlick
@@ -115,7 +162,7 @@ Popup {
 
                 Text {
                     id: notesText
-                    width: notesFlick.width - (notesFlick.contentHeight > notesFlick.height ? 12 : 0)
+                    width: Math.max(0, notesFlick.width - 12)
                     text: UpdateChecker.releaseNotes
                     textFormat: Text.MarkdownText
                     font.family: Tokens.uiFont
@@ -123,8 +170,6 @@ Popup {
                     color: Tokens.ink2
                     lineHeight: 1.45
                     wrapMode: Text.WordWrap
-                    // 更新说明来自远端 Release：链接统一走白名单外部打开（http/https/mailto），
-                    // 不走默认行为（QML Text 默认会调 Qt.openUrlExternally，绕过白名单）。
                     onLinkActivated: (link) => AppController.openExternal(link)
                 }
 
@@ -136,63 +181,88 @@ Popup {
 
             Text {
                 Layout.fillWidth: true
-                visible: !UpdateChecker.canDownload && UpdateChecker.statusMessage !== ""
+                visible: !dlg.hasNotes && UpdateChecker.statusMessage !== ""
                 text: UpdateChecker.statusMessage
                 font.family: Tokens.uiFont
                 font.pixelSize: 12
                 color: Tokens.ink3
                 wrapMode: Text.WordWrap
             }
+        }
+
+        // ---- 错误提示（弹窗打开时下载失败） ----
+        Text {
+            Layout.fillWidth: true
+            Layout.topMargin: 12
+            Layout.leftMargin: 24
+            Layout.rightMargin: 24
+            visible: dlg.viewMode !== "confirm" && dlg.errorText !== "" && !UpdateChecker.downloading
+            text: dlg.errorText + "\n你可以稍后重试，或点「稍后」关闭（下次启动会重新检测）。"
+            font.family: Tokens.uiFont
+            font.pixelSize: 13
+            color: Tokens.danger
+            lineHeight: 1.5
+            wrapMode: Text.WordWrap
+        }
+
+        // ---- 主源中断提示 ----
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: 14
+            Layout.leftMargin: 24
+            Layout.rightMargin: 24
+            spacing: 6
+            visible: dlg.viewMode !== "confirm" && dlg.interrupted && !UpdateChecker.downloading
 
             Text {
                 Layout.fillWidth: true
-                visible: dlg.errorText !== ""
-                text: dlg.errorText
+                text: "当前官方源连接较慢或暂时中断（已下载 "
+                      + Math.round(UpdateChecker.progress * 100) + "%）"
+                font.family: Tokens.uiFont
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+                color: Tokens.ink
+                wrapMode: Text.WordWrap
+            }
+            Text {
+                Layout.fillWidth: true
+                text: "可切换到备用下载源下载，或重试官方源。"
                 font.family: Tokens.uiFont
                 font.pixelSize: 12
-                color: Tokens.ink2
+                color: Tokens.ink3
+                lineHeight: 1.45
                 wrapMode: Text.WordWrap
             }
         }
 
-        // ---- 下载进度 / 校验通过提示 ----
+        // ---- 下载进度（正在下载或中断时展示） ----
         ColumnLayout {
             Layout.fillWidth: true
-            Layout.topMargin: 18
+            Layout.topMargin: 16
             Layout.leftMargin: 24
             Layout.rightMargin: 24
-            spacing: 10
-            visible: dlg.progressView
+            spacing: 8
+            visible: UpdateChecker.downloading || (dlg.interrupted && dlg.viewMode !== "confirm")
 
-            Item {
+            Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: 8
-                visible: !dlg.readyToInstall
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: height / 2
-                    color: Tokens.surface3
-                }
+                implicitHeight: 6
+                radius: 3
+                color: Tokens.surface3
 
                 Rectangle {
                     width: Math.max(0, Math.min(1, UpdateChecker.progress)) * parent.width
                     height: parent.height
                     radius: height / 2
                     color: Tokens.accent
-                    Behavior on width { SmoothedAnimation { velocity: 240 } }
                 }
             }
 
             Text {
                 Layout.fillWidth: true
-                text: dlg.readyToInstall
-                      ? (UpdateChecker.statusMessage !== ""
-                         ? "SHA-256 校验已通过。\n" + UpdateChecker.statusMessage
-                         : "SHA-256 校验已通过，可安全安装。")
-                      : (UpdateChecker.statusMessage !== ""
-                         ? UpdateChecker.statusMessage
-                         : "正在下载… " + Math.round(UpdateChecker.progress * 100) + "%")
+                text: (UpdateChecker.downloading ? "正在下载 " : "下载已暂停 ")
+                      + UpdateChecker.assetName + "（"
+                      + Math.round(UpdateChecker.progress * 100) + "%）"
                 font.family: Tokens.uiFont
                 font.pixelSize: 12
                 color: Tokens.ink3
@@ -201,12 +271,28 @@ Popup {
 
             Text {
                 Layout.fillWidth: true
-                visible: dlg.errorText !== ""
-                text: dlg.errorText
+                visible: UpdateChecker.downloading
+                text: {
+                    const spd = "速度：" + (UpdateChecker.downloadSpeedBps > 0
+                        ? dlg.fmtBytes(UpdateChecker.downloadSpeedBps) + "/s" : "—");
+                    const rec = UpdateChecker.downloadTotalBytes > 0
+                        ? (dlg.fmtBytes(UpdateChecker.downloadReceivedBytes) + " / "
+                           + dlg.fmtBytes(UpdateChecker.downloadTotalBytes))
+                        : dlg.fmtBytes(UpdateChecker.downloadReceivedBytes);
+                    return spd + "　已下载 " + rec;
+                }
                 font.family: Tokens.uiFont
                 font.pixelSize: 12
                 color: Tokens.ink2
                 wrapMode: Text.WordWrap
+            }
+
+            Text {
+                Layout.fillWidth: true
+                text: "当前下载源：" + UpdateChecker.activeSourceName
+                font.family: Tokens.uiFont
+                font.pixelSize: 11
+                color: Tokens.ink3
             }
         }
 
@@ -221,56 +307,133 @@ Popup {
 
             Item { Layout.fillWidth: true }
 
+            // 介绍页 / 确认页「稍后」
             Btn {
-                visible: !dlg.progressView
+                objectName: "updateLaterBtn"
+                visible: !UpdateChecker.downloading && !dlg.interrupted
                 text: "稍后"
-                variant: "ghost"
-                onClicked: dlg.close()
-            }
-
-            Btn {
-                visible: !dlg.progressView && UpdateChecker.canDownload
-                text: "下载更新"
-                variant: "pri"
+                variant: "sec"
                 onClicked: {
-                    dlg.errorText = "";
-                    UpdateChecker.downloadUpdate();
+                    dlg.closedByUser = true;
+                    dlg.close();
                 }
             }
 
+            // 下载中：取消下载（立即收起弹窗，不打断工作）
             Btn {
-                visible: !dlg.progressView && !UpdateChecker.canDownload
-                text: "关闭"
-                variant: "pri"
-                onClicked: dlg.close()
-            }
-
-            Btn {
-                visible: dlg.downloading
+                objectName: "updateCancelBtn"
+                visible: UpdateChecker.downloading
                 text: "取消下载"
                 variant: "sec"
-                onClicked: UpdateChecker.cancelDownload()
+                onClicked: {
+                    dlg.closedByUser = true;
+                    UpdateChecker.cancelDownload();
+                    if (dlg.opened)
+                        dlg.close();
+                }
             }
 
+            // 下载中：收起弹窗继续后台下载
             Btn {
-                // 下载完成/已取消/校验失败且不在下载时提供「打开所在目录」（桌面端）。
-                visible: !dlg.downloading && !Tokens.mobile
-                         && (dlg.readyToInstall || dlg.errorText !== "")
-                text: "打开下载目录"
-                variant: "ghost"
-                onClicked: UpdateChecker.openDownloadFolder()
+                objectName: "updateBackgroundBtn"
+                visible: UpdateChecker.downloading
+                text: "后台下载"
+                variant: "pri"
+                onClicked: {
+                    dlg.closedByUser = true;
+                    dlg.close();
+                }
             }
 
+            // 中断时：「稍后」只关闭窗口（保留断点文件供下次重试/切源，不删除已下载部分）
             Btn {
-                // Android 首次安装跳去“允许安装未知应用”设置页，返回后需要再点一次继续。
-                visible: dlg.readyToInstall && !dlg.downloading
-                text: dlg.errorText !== "" ? "重试安装" : "安装更新"
+                objectName: "updateInterruptCloseBtn"
+                visible: dlg.interrupted && !UpdateChecker.downloading
+                text: "稍后"
+                variant: "sec"
+                onClicked: {
+                    dlg.closedByUser = true;
+                    dlg.close();
+                }
+            }
+
+            // 中断时：重试 GitHub 源
+            Btn {
+                objectName: "updateRetryPrimaryBtn"
+                visible: dlg.interrupted && !UpdateChecker.downloading && !UpdateChecker.isMirrorSource
+                text: "重试官方源"
+                variant: "sec"
+                onClicked: {
+                    dlg.closedByUser = false;
+                    UpdateChecker.retryFromPrimary();
+                }
+            }
+
+            // 下载中或中断时：切换到备用下载源
+            Btn {
+                objectName: "updateSwitchMirrorBtn"
+                visible: (dlg.interrupted || UpdateChecker.downloading) && !UpdateChecker.isMirrorSource
+                         && dlg.viewMode !== "confirm"
+                text: "切换备用源"
+                variant: "pri"
+                onClicked: {
+                    // 留在当前进度弹窗里，接着显示备用源的速度、已下载大小与进度
+                    dlg.closedByUser = false;
+                    dlg.errorText = "";
+                    UpdateChecker.downloadFromMirror(false);
+                }
+            }
+
+            // 下载失败后的重试
+            Btn {
+                objectName: "updateRetryBtn"
+                visible: !UpdateChecker.downloading && dlg.viewMode !== "confirm"
+                         && dlg.errorText !== "" && UpdateChecker.canDownload
+                text: "重试下载"
                 variant: "pri"
                 onClicked: {
                     dlg.errorText = "";
+                    dlg.closedByUser = true;
+                    UpdateChecker.retryDownload();
+                    if (UpdateChecker.downloading && dlg.opened)
+                        dlg.close();
+                    else {
+                        dlg.errorText = UpdateChecker.statusMessage;
+                        dlg.closedByUser = false;
+                    }
+                }
+            }
+
+            // 介绍页：立即更新（点击后关闭弹窗，转入后台下载）
+            Btn {
+                objectName: "updateDownloadBtn"
+                visible: !UpdateChecker.downloading && dlg.viewMode !== "confirm"
+                         && dlg.errorText === "" && UpdateChecker.canDownload
+                text: "立即更新"
+                variant: "pri"
+                onClicked: {
+                    dlg.closedByUser = true;
+                    UpdateChecker.downloadUpdate();
+                    // 立即进入后台下载：关闭介绍弹窗，顶栏胶囊显示进度圈
+                    if (UpdateChecker.downloading && dlg.opened) {
+                        dlg.close();
+                    } else if (!UpdateChecker.downloading) {
+                        dlg.errorText = UpdateChecker.statusMessage;
+                        dlg.closedByUser = false;
+                    }
+                }
+            }
+
+            // 确认页：确认重启并启动安装器
+            Btn {
+                objectName: "updateConfirmBtn"
+                visible: !UpdateChecker.downloading && dlg.readyToInstall
+                text: "重启并更新"
+                variant: "pri"
+                onClicked: {
+                    dlg.closedByUser = true;
+                    dlg.close();
                     UpdateChecker.installUpdate();
-                    // 不在点击后立刻关弹窗：Android 首次可能先跳“允许安装未知应用”授权页，
-                    // 用户返回时弹窗仍在，直接再点一次「安装更新」即可。
                 }
             }
         }

@@ -1,7 +1,6 @@
 #include "UpdateChecker.h"
 
 #include "AppInfo.h"
-#include "AppSettings.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -10,7 +9,10 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QAbstractSocket>
 #include <QHostAddress>
+#include <QHostInfo>
+#include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -21,7 +23,6 @@
 #include <QProcess>
 #include <QQmlEngine>
 #include <QRegularExpression>
-#include <QSettings>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QVector>
@@ -120,6 +121,91 @@ QString normalizeDigest(const QString &digestValue)
     return QString();
 }
 
+QString sanitizeReleaseNotes(const QString &raw)
+{
+    // 应用内更新弹窗只展示版本要点：
+    // - 去掉与弹窗标题重复的“LiteMark vX.Y.Z”版本大标题；
+    // - 去掉“下载”章节（安装包由客户端按当前平台自动选择，不在说明里罗列）；
+    // - 去掉提及安装包文件名 / SHA256SUMS 的下载说明行。
+    static const QRegularExpression assetLineRe(
+            QStringLiteral("LiteMark-[\\w.\\-]+\\.(?:exe|apk|zip)"),
+            QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression versionTitleRe(
+            QStringLiteral("^v?\\d+(?:\\.\\d+)*$"),
+            QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression firstReleasePrefixRe(
+            QStringLiteral("^(?:首个|首次|第一个|第1个)(?:正式发布|公开|发布|正式)?版本\\s*[：:]\\s*"),
+            QRegularExpression::CaseInsensitiveOption);
+    QStringList out;
+    int skipLevel = 0;
+    bool seenContent = false;
+    for (const QString &rawLine : raw.split(QLatin1Char('\n'))) {
+        const QString trimmed = rawLine.trimmed();
+        int level = 0;
+        QString title;
+        if (trimmed.startsWith(QLatin1Char('#'))) {
+            int i = 0;
+            while (i < trimmed.size() && trimmed.at(i) == QLatin1Char('#'))
+                ++i;
+            if (i < trimmed.size() && trimmed.at(i) == QLatin1Char(' ')) {
+                level = i;
+                title = trimmed.mid(i + 1).trimmed();
+            }
+        } else if (trimmed.startsWith(QLatin1String("**")) && trimmed.endsWith(QLatin1String("**"))
+                   && trimmed.size() > 4 && trimmed.count(QLatin1String("**")) == 2) {
+            level = 6;
+            title = trimmed.mid(2, trimmed.size() - 4).trimmed();
+        }
+        if (level > 0) {
+            if (skipLevel > 0 && level <= skipLevel)
+                skipLevel = 0;
+            if (skipLevel > 0)
+                continue;
+            const QString lowerTitle = title.toLower();
+            if (lowerTitle.contains(QStringLiteral("下载"))
+                || lowerTitle.contains(QStringLiteral("download"))
+                || lowerTitle.contains(QStringLiteral("安装包"))) {
+                skipLevel = level;
+                continue;
+            }
+            if (!seenContent && level <= 2
+                && (lowerTitle.contains(QStringLiteral("litemark"))
+                    || versionTitleRe.match(lowerTitle).hasMatch())) {
+                continue;
+            }
+        } else if (skipLevel > 0) {
+            continue;
+        }
+        QString text = rawLine;
+        const QRegularExpressionMatch firstMatch = firstReleasePrefixRe.match(trimmed);
+        if (firstMatch.hasMatch()) {
+            text = trimmed.mid(firstMatch.capturedLength());
+            if (text.trimmed().isEmpty())
+                continue;
+        }
+        if (text.contains(QLatin1String("SHA256SUMS"), Qt::CaseInsensitive)
+            || assetLineRe.match(text).hasMatch()) {
+            continue;
+        }
+        if (!text.trimmed().isEmpty())
+            seenContent = true;
+        out.append(text);
+    }
+    while (!out.isEmpty() && out.first().trimmed().isEmpty())
+        out.removeFirst();
+    while (!out.isEmpty() && out.last().trimmed().isEmpty())
+        out.removeLast();
+    QStringList collapsed;
+    for (const QString &line : out) {
+        if (line.trimmed().isEmpty() && !collapsed.isEmpty()
+            && collapsed.last().trimmed().isEmpty()) {
+            continue;
+        }
+        collapsed.append(line);
+    }
+    return collapsed.join(QLatin1Char('\n')).trimmed();
+}
+
 } // namespace
 
 UpdateChecker *UpdateChecker::instance()
@@ -141,12 +227,34 @@ UpdateChecker::UpdateChecker(QObject *parent)
 {
     m_downloadIdleTimer = new QTimer(this);
     m_downloadIdleTimer->setSingleShot(true);
-    m_downloadIdleTimer->setInterval(30 * 1000);
+    m_downloadIdleTimer->setInterval(60 * 1000);
     connect(m_downloadIdleTimer, &QTimer::timeout, this, [this] {
         if (!m_downloading || !m_downloadReply)
             return;
-        m_downloadFailureReason = QStringLiteral("下载超时（30 秒没有收到数据）");
+        // 超时不直接当“下载失败”弹窗：打上中断标记（保留 .part 断点），由 finished 分支决定
+        m_downloadFailureReason = QStringLiteral("连接超时（60 秒未收到数据）");
         m_downloadReply->abort();
+    });
+
+    m_speedEmitTimer = new QTimer(this);
+    m_speedEmitTimer->setInterval(200);
+    connect(m_speedEmitTimer, &QTimer::timeout, this, [this] {
+        if (!m_downloading || m_downloadingChecksum)
+            return;
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        while (m_speedSamples.size() > 2 && now - m_speedSamples.front().first > 4000)
+            m_speedSamples.pop_front();
+        if (m_speedSamples.size() >= 2) {
+            const qint64 dt = now - m_speedSamples.front().first;
+            const qint64 db = m_speedSamples.back().second - m_speedSamples.front().second;
+            if (dt >= 300 && db >= 0)
+                m_speedBps = db * 1000 / dt;
+            else if (now - m_speedSamples.back().first > 2000)
+                m_speedBps = 0;
+        } else {
+            m_speedBps = 0;
+        }
+        emit downloadChanged();
     });
 }
 
@@ -165,19 +273,22 @@ UpdateChecker::~UpdateChecker()
         g_updateChecker = nullptr;
 }
 
+bool UpdateChecker::autoCheckEnabled() const
+{
+    if (qEnvironmentVariable("LITEMARK_UPDATE_AUTOCHECK") == QLatin1String("1"))
+        return true;
+    const QStringList args = QCoreApplication::arguments();
+    for (const QString &a : args) {
+        if (a == QLatin1String("--smoke") || a == QLatin1String("--selftest")
+            || a == QLatin1String("--task-selftest"))
+            return false;
+    }
+    return true;
+}
+
 QString UpdateChecker::currentVersion() const
 {
-    // 测试当前版本号覆盖：避免为了触发更新提示而回退 CMake 的 project(VERSION)。
-    const QString env = qEnvironmentVariable("LITEMARK_TEST_CURRENT_VERSION").trimmed();
-    if (!env.isEmpty())
-        return cleanVersion(env);
-#ifdef LITEMARK_TEST_CURRENT_VERSION
-    {
-        const QString macroVer = QStringLiteral(LITEMARK_TEST_CURRENT_VERSION).trimmed();
-        if (!macroVer.isEmpty())
-            return cleanVersion(macroVer);
-    }
-#endif
+    // 版本号只认 CMake 编译期注入的 LITEMARK_VERSION，不接受外部配置/环境变量覆盖。
     return AppInfo::version();
 }
 
@@ -185,12 +296,6 @@ QString UpdateChecker::resolveRepository() const
 {
     if (!m_repoOverride.trimmed().isEmpty())
         return m_repoOverride.trimmed();
-    const QString env = qEnvironmentVariable("LITEMARK_UPDATE_REPO").trimmed();
-    if (!env.isEmpty())
-        return env;
-    const QString fromSettings = AppSettings::instance()->updateRepoSetting();
-    if (!fromSettings.isEmpty())
-        return fromSettings;
 #ifdef LITEMARK_UPDATE_REPO
     return QStringLiteral(LITEMARK_UPDATE_REPO).trimmed();
 #else
@@ -205,10 +310,7 @@ QString UpdateChecker::repositoryUrl() const
 
 QString UpdateChecker::resolveToken() const
 {
-    const QString env = qEnvironmentVariable("LITEMARK_UPDATE_TOKEN").trimmed();
-    if (!env.isEmpty())
-        return env;
-    return AppSettings::instance()->updateTokenSetting();
+    return m_token;
 }
 
 QString UpdateChecker::token() const
@@ -218,20 +320,23 @@ QString UpdateChecker::token() const
 
 void UpdateChecker::setToken(const QString &token)
 {
-    AppSettings::instance()->setUpdateTokenSetting(token.trimmed());
+    const QString trimmed = token.trimmed();
+    if (m_token == trimmed)
+        return;
+    m_token = trimmed;
     emit tokenChanged();
 }
 
 bool UpdateChecker::allowInsecureHttp() const
 {
-    if (qEnvironmentVariable("LITEMARK_UPDATE_ALLOW_HTTP") == QLatin1String("1"))
-        return true;
-    return AppSettings::instance()->updateAllowHttpSetting();
+    return m_allowInsecureHttp;
 }
 
 void UpdateChecker::setAllowInsecureHttp(bool allowed)
 {
-    AppSettings::instance()->setUpdateAllowHttpSetting(allowed);
+    if (m_allowInsecureHttp == allowed)
+        return;
+    m_allowInsecureHttp = allowed;
     emit allowInsecureHttpChanged();
 }
 
@@ -259,18 +364,23 @@ QUrl UpdateChecker::releaseApiUrl() const
         || host == QLatin1String("api.github.com")) {
         return QUrl(QStringLiteral("https://api.github.com/repos/%1/releases/latest").arg(repoPath));
     }
-    const int port = base.port(-1);
-    const QString authority = port > 0 ? base.host() + QLatin1Char(':') + QString::number(port)
-                                       : base.host();
-    return QUrl(base.scheme() + QStringLiteral("://") + authority
-                + QStringLiteral("/api/v1/repos/") + repoPath
-                + QStringLiteral("/releases/latest"));
+    if (host == QLatin1String("gitcode.com") || host == QLatin1String("www.gitcode.com")) {
+        return QUrl(QStringLiteral("https://gitcode.com/api/v5/repos/%1/releases/latest").arg(repoPath));
+    }
+    // 非 GitHub 地址仅允许测试代码显式 setRepositoryOverride（本地 mock）。
+    if (!m_repoOverride.trimmed().isEmpty()) {
+        const int port = base.port(-1);
+        const QString authority = port > 0 ? base.host() + QLatin1Char(':') + QString::number(port)
+                                           : base.host();
+        return QUrl(base.scheme() + QStringLiteral("://") + authority
+                    + QStringLiteral("/releases/latest"));
+    }
+    return {};
 }
 
 QUrl UpdateChecker::assetDownloadUrl() const
 {
-    // 优先 API 资产地址（asset.url）：私有仓库的 browser_download_url 经常不能直接带 token 下载，
-    // API 地址配合 Accept: application/octet-stream 在 GitHub / Gitea 都能稳定返回二进制。
+    // 优先 API 资产地址（asset.url）：配合 Accept: application/octet-stream 可稳定返回二进制。
     const QUrl apiUrl(m_assetApiUrl.trimmed());
     if (!apiUrl.isEmpty() && apiUrl.isValid() && !apiUrl.isRelative())
         return apiUrl;
@@ -363,6 +473,13 @@ void UpdateChecker::resetDownloadState(bool removeTemp)
     const bool hadState = m_downloading || m_readyToInstall || !m_downloadedPath.isEmpty()
             || m_progress != 0.0;
     m_downloadIdleTimer->stop();
+    ++m_retryGeneration;
+    if (m_retryReply) {
+        disconnect(m_retryReply, nullptr, this, nullptr);
+        m_retryReply->abort();
+        m_retryReply->deleteLater();
+        m_retryReply = nullptr;
+    }
     if (m_downloadReply) {
         disconnect(m_downloadReply, nullptr, this, nullptr);
         m_downloadReply->abort();
@@ -374,6 +491,13 @@ void UpdateChecker::resetDownloadState(bool removeTemp)
         m_downloadFile->deleteLater();
         m_downloadFile = nullptr;
     }
+    m_downloadIdleTimer->stop();
+    m_speedEmitTimer->stop();
+    m_speedSamples.clear();
+    m_speedBps = 0;
+    m_receivedBase = 0;
+    m_sessionBytes = 0;
+    m_downloadInterrupted = false;
     m_downloading = false;
     m_downloadingChecksum = false;
     m_downloadCancelled = false;
@@ -382,8 +506,19 @@ void UpdateChecker::resetDownloadState(bool removeTemp)
     m_progress = 0.0;
     m_downloadedPath.clear();
     m_verifiedSha256.clear();
-    if (removeTemp && !m_tempPath.isEmpty())
-        QFile::remove(m_tempPath);
+    if (removeTemp) {
+        // 主源 / 备用源的断点文件一并清理（cancelDownload 或整篇重置时不留半截包）
+        const QStringList suffixes = { QStringLiteral(".part"), QStringLiteral(".gh.part"), QStringLiteral(".gc.part") };
+        const QString dirPath = downloadDirectory();
+        const QDir dir(dirPath);
+        for (const QString &sfx : suffixes) {
+            if (sfx == QLatin1String(".part") && !m_tempPath.isEmpty()) {
+                QFile::remove(m_tempPath);
+            } else if (!m_assetName.isEmpty()) {
+                QFile::remove(dir.absoluteFilePath(m_assetName + sfx));
+            }
+        }
+    }
     m_tempPath.clear();
     if (hadState) {
         emit stateChanged();
@@ -408,8 +543,7 @@ QString UpdateChecker::transportErrorMessage(const QUrl &url) const
     if (!url.isValid() || url.host().isEmpty())
         return QStringLiteral("地址无效（%1）").arg(url.toString());
     if (url.scheme().compare(QStringLiteral("http"), Qt::CaseInsensitive) == 0)
-        return QStringLiteral("拒绝通过明文 HTTP 访问非本机地址 %1："
-                              "如确为局域网自托管仓库测试，请在设置中开启「允许明文 HTTP 更新源」")
+        return QStringLiteral("拒绝通过明文 HTTP 访问非本机地址 %1：更新源必须使用 HTTPS")
                 .arg(url.host());
     return QStringLiteral("不支持的非安全协议 %1（仅支持 HTTPS）").arg(url.scheme());
 }
@@ -454,13 +588,26 @@ bool UpdateChecker::isRedirectAllowed(const QUrl &from, const QUrl &to, QString 
     return true;
 }
 
-QNetworkRequest UpdateChecker::makeRequest(const QUrl &url, bool attachToken) const
+QNetworkRequest UpdateChecker::makeRequest(const QUrl &url, bool attachToken,
+                                           const QString &pinnedIp) const
 {
-    QNetworkRequest request(url);
+    QUrl actual = url;
+    if (!pinnedIp.isEmpty())
+        actual.setHost(pinnedIp);
+    QNetworkRequest request(actual);
     request.setHeader(QNetworkRequest::UserAgentHeader,
                       QStringLiteral("LiteMark/") + currentVersion());
+    if (!pinnedIp.isEmpty()) {
+        // 用 IP 建连，但 TLS SNI / 证书校验名 / HTTP Host 都钉回原始域名：
+        // 绕过被污染的 DNS，但不放松任何 TLS 身份验证。
+        request.setPeerVerifyName(url.host());
+        request.setRawHeader("Host", url.host().toUtf8());
+        // Qt 自定义 Host 头 + HTTP/2 协商会导致部分 CDN 无响应，IP 直连固定走 HTTP/1.1。
+        request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
+    }
     if (attachToken) {
-        const QByteArray auth = tokenHeaderFor(url);
+        // token 只发给 API 原域名；IP 直连重试时不附带 token。
+        const QByteArray auth = pinnedIp.isEmpty() ? tokenHeaderFor(url) : QByteArray();
         if (!auth.isEmpty())
             request.setRawHeader("Authorization", auth);
     }
@@ -506,9 +653,9 @@ void UpdateChecker::checkForUpdates()
     startCheckRequest(api, 5);
 }
 
-void UpdateChecker::startCheckRequest(const QUrl &url, int redirectsLeft)
+void UpdateChecker::startCheckRequest(const QUrl &url, int redirectsLeft, const QString &pinnedIp)
 {
-    QNetworkRequest request = makeRequest(url, true);
+    QNetworkRequest request = makeRequest(url, true, pinnedIp);
     request.setRawHeader("Accept", "application/vnd.github+json, application/json");
 
     QNetworkReply *reply = network()->get(request);
@@ -519,7 +666,7 @@ void UpdateChecker::startCheckRequest(const QUrl &url, int redirectsLeft)
             reply->abort();
         }
     });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, url, redirectsLeft] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, url, redirectsLeft, pinnedIp] {
         if (m_checkReply != reply) {
             reply->deleteLater();
             return;
@@ -528,14 +675,14 @@ void UpdateChecker::startCheckRequest(const QUrl &url, int redirectsLeft)
         const int http = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (http == 301 || http == 302 || http == 303 || http == 307 || http == 308) {
             const QUrl loc = reply->header(QNetworkRequest::LocationHeader).toUrl();
-            const QUrl next = loc.isValid() ? reply->url().resolved(loc) : QUrl();
+            const QUrl next = loc.isValid() ? url.resolved(loc) : QUrl();
             QString reason;
             if (redirectsLeft > 0 && !next.isEmpty()
                 && isRedirectAllowed(url, next, &reason)) {
                 // 目标地址由 startCheckRequest 内部重新经 makeRequest -> tokenHeaderFor 计算，
                 // 跨 host / 跨端口自动不带 Authorization。
                 reply->deleteLater();
-                startCheckRequest(next, redirectsLeft - 1);
+                startCheckRequest(next, redirectsLeft - 1, next.host() == url.host() ? pinnedIp : QString());
                 return;
             }
             reply->deleteLater();
@@ -547,9 +694,102 @@ void UpdateChecker::startCheckRequest(const QUrl &url, int redirectsLeft)
                               .arg(currentVersion(), reason));
             return;
         }
+        if (needsDnsFallback(url, pinnedIp, reply->error(), http)) {
+            reply->deleteLater();
+            const quint64 gen = m_retryGeneration;
+            setStatus(QStringLiteral("检测到本地 DNS 解析异常，正在通过安全备用通道重试…"));
+            retryWithDoh(url, [this, url, redirectsLeft, gen](const QString &ip, bool ok) {
+                if (gen != m_retryGeneration)
+                    return;
+                if (ok) {
+                    startCheckRequest(url, redirectsLeft, ip);
+                } else {
+                    m_checking = false;
+                    emit stateChanged();
+                    setStatus(QStringLiteral("检查更新失败（当前版本 %1）：Connection refused（域名解析异常，备用解析亦失败）")
+                                      .arg(currentVersion()));
+                }
+            });
+            return;
+        }
         handleCheckFinished(reply);
         reply->deleteLater();
     });
+}
+
+bool UpdateChecker::needsDnsFallback(const QUrl &url, const QString &pinnedIp,
+                                     QNetworkReply::NetworkError err, int httpStatus) const
+{
+    if (!pinnedIp.isEmpty() || httpStatus > 0)
+        return false;
+    if (err != QNetworkReply::ConnectionRefusedError && err != QNetworkReply::HostNotFoundError
+        && err != QNetworkReply::TimeoutError)
+        return false;
+    // 只兜底公网 HTTPS；localhost / 127.x / ::1 等本机测试源绝不改写地址。
+    if (url.scheme().compare(QStringLiteral("https"), Qt::CaseInsensitive) != 0)
+        return false;
+    if (isLoopbackHost(url.host()))
+        return false;
+    if (QHostAddress(url.host()).protocol() != QAbstractSocket::UnknownNetworkLayerProtocol)
+        return false;
+    // 仅对“已知公共域名被解析到本机回环 / 私网黑洞”或系统连接被拒做兜底，
+    // 且仅由真实的非 2xx/3xx 网络错误触发。
+    return true;
+}
+
+void UpdateChecker::retryWithDoh(const QUrl &url,
+                                 const std::function<void(const QString &, bool)> &next)
+{
+    // 依次尝试 223.5.5.5 / 223.6.6.6（阿里公共 DNS 的固定 IPv4），用 HTTPS + peerVerifyName
+    // 钉扎 dns.alidns.com 证书，不依赖可能被污染的本地 DNS。
+    const QStringList dohIps = { QStringLiteral("223.5.5.5"), QStringLiteral("223.6.6.6") };
+    auto attempt = std::make_shared<std::function<void(int)>>();
+    QPointer<UpdateChecker> self(this);
+    *attempt = [self, url, dohIps, next, attempt](int idx) {
+        if (!self) {
+            (*attempt)(-1);
+            return;
+        }
+        if (idx >= dohIps.size()) {
+            next(QString(), false);
+            return;
+        }
+        QUrl q(QStringLiteral("https://%1/resolve?name=%2&type=1")
+               .arg(dohIps.at(idx), QString::fromUtf8(QUrl::toPercentEncoding(url.host()))));
+        QNetworkRequest req(q);
+        req.setPeerVerifyName(QStringLiteral("dns.alidns.com"));
+        req.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
+        req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+        QNetworkReply *reply = self->network()->get(req);
+        self->m_retryReply = reply;
+        QTimer::singleShot(6000, reply, [reply] {
+            if (reply->isRunning())
+                reply->abort();
+        });
+        QObject::connect(reply, &QNetworkReply::finished, self, [self, reply, dohIps, next, attempt, idx] {
+            if (self && self->m_retryReply == reply)
+                self->m_retryReply = nullptr;
+            QByteArray body = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
+            reply->deleteLater();
+            const QJsonObject root = QJsonDocument::fromJson(body).object();
+            const QJsonArray ans = root.value(QStringLiteral("Answer")).toArray();
+            for (const QJsonValue &v : ans) {
+                const QJsonObject o = v.toObject();
+                if (o.value(QStringLiteral("type")).toInt() != 1)
+                    continue;
+                const QString ip = o.value(QStringLiteral("data")).toString().trimmed();
+                const QHostAddress ha(ip);
+                if (ha.protocol() == QAbstractSocket::IPv4Protocol && !ha.isLoopback()) {
+                    next(ip, true);
+                    return;
+                }
+            }
+            if (self) {
+                (*attempt)(idx + 1);
+            }
+        });
+    };
+    (*attempt)(0);
 }
 
 void UpdateChecker::handleCheckFinished(QNetworkReply *reply)
@@ -595,32 +835,30 @@ bool UpdateChecker::selectAssetForPlatform(const QJsonArray &assets, QJsonObject
 #ifdef Q_OS_ANDROID
         if (!lower.endsWith(QLatin1String(".apk")))
             continue;
+        if (lower.contains(QLatin1String("debug")))
+            continue;
         score = 10;
         if (lower.contains(QLatin1String("arm64")))
             score += 30;
         if (lower.contains(QLatin1String("release")))
             score += 20;
-        if (lower.contains(QLatin1String("debug")))
-            score -= 30;
 #elif defined(Q_OS_WIN)
         if (!lower.endsWith(QLatin1String(".exe")))
             continue;
         if (lower.contains(QLatin1String("portable")))
             continue;
+#  if defined(LITEMARK_QT_MAJOR) && LITEMARK_QT_MAJOR == 5
+        // Win7 档位（Qt5 构建）只接受 win7 安装包，不回退到 Qt6 包。
+        if (!lower.contains(QLatin1String("win7")))
+            continue;
+#  else
+        // Win10/11 档位（Qt6 构建）只接受非 win7 安装包，不回退到 Qt5 包。
+        if (lower.contains(QLatin1String("win7")))
+            continue;
+#  endif
         score = 10;
         if (lower.contains(QLatin1String("setup")))
             score += 20;
-#  if defined(LITEMARK_QT_MAJOR) && LITEMARK_QT_MAJOR == 5
-        if (lower.contains(QLatin1String("win7")))
-            score += 40;
-        else
-            score -= 10;
-#  else
-        if (lower.contains(QLatin1String("win7")))
-            score -= 10;
-        else
-            score += 40;
-#  endif
 #else
         // macOS / Linux 暂未提供自动更新包，避免误选 Windows / Android 包。
         continue;
@@ -689,7 +927,7 @@ void UpdateChecker::parseRelease(const QByteArray &payload)
 
     m_latestVersion = latest;
     m_releaseTag = tag;
-    m_releaseNotes = release.value(QStringLiteral("body")).toString().trimmed();
+    m_releaseNotes = sanitizeReleaseNotes(release.value(QStringLiteral("body")).toString());
     if (m_releaseNotes.size() > 4000)
         m_releaseNotes = m_releaseNotes.left(4000) + QStringLiteral("…");
 
@@ -835,10 +1073,190 @@ QString UpdateChecker::findChecksumForFile(const QByteArray &checksums, const QS
     return caseInsensitiveMatch;
 }
 
+QString UpdateChecker::mirrorRepositoryUrl() const
+{
+    if (!m_mirrorRepoOverride.trimmed().isEmpty())
+        return m_mirrorRepoOverride.trimmed();
+#ifdef LITEMARK_UPDATE_MIRROR_REPO
+    return QStringLiteral(LITEMARK_UPDATE_MIRROR_REPO).trimmed();
+#else
+    return QString();
+#endif
+}
+
+void UpdateChecker::setMirrorRepositoryOverride(const QString &repo)
+{
+    m_mirrorRepoOverride = repo.trimmed();
+}
+
+void UpdateChecker::applySourceAssets(const SourceAssets &s)
+{
+    m_assetName = s.assetName;
+    m_assetUrl = s.assetUrl;
+    m_assetApiUrl = s.assetApiUrl;
+    m_assetDigest = s.digest;
+    m_checksumUrl = s.checksumUrl;
+    m_checksumApiUrl = s.checksumApiUrl;
+    m_assetSize = s.size;
+    emit releaseChanged();
+}
+
+void UpdateChecker::downloadFromMirror(bool resumeExisting)
+{
+    // 保存主源（GitHub）的资产信息，供「重试 GitHub 源」时恢复
+    if (!m_mirrorActive) {
+        m_primAssets.assetName = m_assetName;
+        m_primAssets.assetUrl = m_assetUrl;
+        m_primAssets.assetApiUrl = m_assetApiUrl;
+        m_primAssets.digest = m_assetDigest;
+        m_primAssets.checksumUrl = m_checksumUrl;
+        m_primAssets.checksumApiUrl = m_checksumApiUrl;
+        m_primAssets.size = m_assetSize;
+        m_primAssets.valid = !m_assetUrl.isEmpty() || !m_assetApiUrl.isEmpty();
+    }
+
+    // 中止当前下载但保留 .part 供断点续传
+    ++m_retryGeneration;
+    m_downloadIdleTimer->stop();
+    m_speedEmitTimer->stop();
+    if (m_retryReply) {
+        disconnect(m_retryReply, nullptr, this, nullptr);
+        m_retryReply->abort();
+        m_retryReply->deleteLater();
+        m_retryReply = nullptr;
+    }
+    if (m_checkReply) {
+        disconnect(m_checkReply, nullptr, this, nullptr);
+        m_checkReply->abort();
+        m_checkReply->deleteLater();
+        m_checkReply = nullptr;
+    }
+    if (m_downloadReply) {
+        disconnect(m_downloadReply, nullptr, this, nullptr);
+        m_downloadReply->abort();
+        m_downloadReply->deleteLater();
+        m_downloadReply = nullptr;
+    }
+    if (m_downloadFile) {
+        m_downloadFile->close();
+        m_downloadFile->deleteLater();
+        m_downloadFile = nullptr;
+    }
+    m_downloading = false;
+    m_downloadingChecksum = false;
+    m_downloadCancelled = false;
+    m_downloadFailureReason.clear();
+    m_speedBps = 0;
+    m_downloadInterrupted = false;
+    m_mirrorActive = true;
+    emit sourceChanged();
+
+    // GitCode 的 API 对匿名请求有严格 IP 频率限制（429），但
+    // https://gitcode.com/<owner>/<repo>/releases/download/<tag>/<fileName>
+    // 与 releases/download/<tag>/SHA256SUMS.txt 直链匿名访问不限流且支持 Range。
+    // 因此切源时直接按当前 Release 的 tag 与包名拼直链，不走 /releases API！
+    QUrl base(mirrorRepositoryUrl());
+    QString repoPath = base.path();
+    while (repoPath.startsWith(QLatin1Char('/'))) repoPath = repoPath.mid(1);
+    while (repoPath.endsWith(QLatin1Char('/'))) repoPath.chop(1);
+    if (repoPath.endsWith(QStringLiteral(".git"), Qt::CaseInsensitive)) repoPath.chop(4);
+
+    QString tag = m_releaseTag.trimmed();
+    if (tag.isEmpty())
+        tag = QStringLiteral("v") + m_latestVersion;
+    if (m_latestVersion.isEmpty()) {
+        m_downloadInterrupted = false;
+        emit downloadChanged();
+        setStatus(QStringLiteral("下载失败：尚未获取到版本信息，请先点「检查更新」"));
+        return;
+    }
+
+    QString fileName = m_assetName.trimmed();
+    if (fileName.isEmpty()) {
+#if defined(Q_OS_ANDROID)
+        fileName = QStringLiteral("LiteMark-%1-arm64-v8a.apk").arg(m_latestVersion);
+#elif defined(Q_OS_WIN) && defined(LITEMARK_QT_MAJOR) && LITEMARK_QT_MAJOR == 5
+        fileName = QStringLiteral("LiteMark-Setup-%1-win7.exe").arg(m_latestVersion);
+#else
+        fileName = QStringLiteral("LiteMark-Setup-%1.exe").arg(m_latestVersion);
+#endif
+    }
+
+    QString dlRoot;
+    if (base.scheme().compare(QStringLiteral("http"), Qt::CaseInsensitive) == 0
+        || base.scheme().compare(QStringLiteral("https"), Qt::CaseInsensitive) == 0) {
+        dlRoot = base.scheme() + QStringLiteral("://") + base.authority() + QStringLiteral("/") + repoPath;
+    } else {
+        dlRoot = QStringLiteral("https://gitcode.com/") + repoPath;
+    }
+
+    // 文件下载直链不走 API：不在下载 URL 上附带任何 token
+    SourceAssets mir;
+    mir.assetName = fileName;
+    mir.assetUrl = dlRoot + QStringLiteral("/releases/download/") + tag + QStringLiteral("/") + fileName;
+    mir.checksumUrl = dlRoot + QStringLiteral("/releases/download/") + tag
+            + QStringLiteral("/SHA256SUMS.txt");
+    // 大小与完整性完全交给下载后的实际字节数 + GitCode 自己的 SHA256SUMS.txt 强校验；
+    // 绝不拿 GitHub 的文件大小去卡 GitCode 安装包（两次构建字节数天然不同）。
+    mir.size = 0;
+    mir.valid = true;
+    applySourceAssets(mir);
+    m_mirrorActive = true;
+    emit sourceChanged();
+    downloadCurrentAsset(resumeExisting);
+}
+
+void UpdateChecker::retryFromPrimary()
+{
+    // 先彻底停掉当前可能仍在运行的下载/校验请求（否则 downloadCurrentAsset 会因 m_downloading 直接忽略）
+    ++m_retryGeneration;
+    m_downloadIdleTimer->stop();
+    m_speedEmitTimer->stop();
+    if (m_downloadReply) {
+        disconnect(m_downloadReply, nullptr, this, nullptr);
+        m_downloadReply->abort();
+        m_downloadReply->deleteLater();
+        m_downloadReply = nullptr;
+    }
+    if (m_downloadFile) {
+        m_downloadFile->close();
+        m_downloadFile->deleteLater();
+        m_downloadFile = nullptr;
+    }
+    m_downloading = false;
+    m_downloadingChecksum = false;
+    m_downloadCancelled = false;
+
+    m_mirrorActive = false;
+    m_downloadInterrupted = false;
+    emit sourceChanged();
+    if (m_primAssets.valid)
+        applySourceAssets(m_primAssets);
+    downloadCurrentAsset(true); // resume=true 时主源使用它自己的 .gh.part，不与备用源的断点文件串数据
+}
+
 void UpdateChecker::downloadUpdate()
 {
-    if (m_downloading || !canDownload())
+    m_mirrorActive = false;
+    emit sourceChanged();
+    downloadCurrentAsset(false);
+}
+
+void UpdateChecker::retryDownload()
+{
+    if (m_downloading)
         return;
+    downloadCurrentAsset(/*resumeExisting*/ true);
+}
+
+void UpdateChecker::downloadCurrentAsset(bool resumeExisting)
+{
+    if (m_downloading)
+        return;
+    if (!canDownload()) {
+        setStatus(QStringLiteral("下载失败：没有可用的安装包下载地址"));
+        return;
+    }
     const QUrl url = assetDownloadUrl();
     if (!url.isValid() || url.isEmpty()) {
         setStatus(QStringLiteral("下载失败：安装包地址无效"));
@@ -849,15 +1267,48 @@ void UpdateChecker::downloadUpdate()
         return;
     }
 
-    resetDownloadState(true);
+    m_downloadIdleTimer->stop();
+    m_speedEmitTimer->stop();
+    if (m_downloadReply) {
+        disconnect(m_downloadReply, nullptr, this, nullptr);
+        m_downloadReply->abort();
+        m_downloadReply->deleteLater();
+        m_downloadReply = nullptr;
+    }
+    if (m_downloadFile) {
+        m_downloadFile->close();
+        m_downloadFile->deleteLater();
+        m_downloadFile = nullptr;
+    }
+    m_downloading = false;
+    m_downloadingChecksum = false;
+    m_downloadCancelled = false;
+    m_downloadFailureReason.clear();
+    m_readyToInstall = false;
+    m_downloadedPath.clear();
+    m_verifiedSha256.clear();
+    m_downloadInterrupted = false;
+    m_speedBps = 0;
+    m_speedSamples.clear();
+
+    // 断点续传：如果 .part 存在且大小在合理范围内，保留它并在 beginPackageDownload 中计算 offset
+    const QString oldPart = m_tempPath;
+    if (!resumeExisting && !oldPart.isEmpty())
+        QFile::remove(oldPart);
+    m_tempPath.clear();
+    if (!resumeExisting)
+        m_progress = 0.0;
 
     const QString hash = expectedSha256();
     if (!hash.isEmpty()) {
-        beginPackageDownload(hash);
+        beginPackageDownload(hash, resumeExisting);
         return;
     }
+    startChecksumFetchForCurrentAsset();
+}
 
-    // 校验来源优先级：API url > browser_download_url；二者皆空再查 SHA256SUMS 资产。
+void UpdateChecker::startChecksumFetchForCurrentAsset()
+{
     QUrl sumUrl(m_checksumApiUrl.trimmed());
     bool sumIsApi = !sumUrl.isEmpty() && sumUrl.isValid() && !sumUrl.isRelative();
     if (!sumIsApi) {
@@ -865,7 +1316,7 @@ void UpdateChecker::downloadUpdate()
         sumIsApi = false;
     }
     if (sumUrl.isEmpty() || !sumUrl.isValid()) {
-        setStatus(QStringLiteral("下载失败：发布页缺少 SHA-256 校验信息（asset digest 与 SHA256SUMS 均无），已拒绝下载"));
+        setStatus(QStringLiteral("下载失败：发布页缺少 SHA-256 校验信息，已拒绝下载"));
         return;
     }
     if (!isTransportAllowed(sumUrl)) {
@@ -874,21 +1325,21 @@ void UpdateChecker::downloadUpdate()
         return;
     }
 
-    // 先拉取小的 SHA256SUMS 文件（限制最多 1MB，30 秒无数据超时），解析出目标文件的哈希后再下大包。
     m_downloading = true;
     m_downloadingChecksum = true;
     m_downloadCancelled = false;
     m_downloadFailureReason.clear();
-    m_progress = 0.0;
+    m_speedBps = 0;
     emit stateChanged();
     emit downloadChanged();
     setStatus(QStringLiteral("正在获取 SHA-256 校验信息…"));
     startChecksumRequest(sumUrl, sumIsApi, 5);
 }
 
-void UpdateChecker::startChecksumRequest(const QUrl &url, bool apiAccept, int redirectsLeft)
+void UpdateChecker::startChecksumRequest(const QUrl &url, bool apiAccept, int redirectsLeft,
+                                         const QString &pinnedIp)
 {
-    QNetworkRequest req = makeRequest(url, true);
+    QNetworkRequest req = makeRequest(url, true, pinnedIp);
     if (apiAccept)
         req.setRawHeader("Accept", "application/octet-stream");
     QNetworkReply *reply = network()->get(req);
@@ -908,7 +1359,7 @@ void UpdateChecker::startChecksumRequest(const QUrl &url, bool apiAccept, int re
             reply->abort();
         }
     });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, collected, url, apiAccept, redirectsLeft] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, collected, url, apiAccept, redirectsLeft, pinnedIp] {
         if (m_downloadReply != reply) {
             reply->deleteLater();
             return;
@@ -922,14 +1373,14 @@ void UpdateChecker::startChecksumRequest(const QUrl &url, bool apiAccept, int re
         const int http = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (http == 301 || http == 302 || http == 303 || http == 307 || http == 308) {
             const QUrl loc = reply->header(QNetworkRequest::LocationHeader).toUrl();
-            const QUrl next = loc.isValid() ? reply->url().resolved(loc) : QUrl();
+            const QUrl next = loc.isValid() ? url.resolved(loc) : QUrl();
             QString reason;
             if (!wasCancelled && redirectsLeft > 0 && !next.isEmpty()
                 && isRedirectAllowed(url, next, &reason)) {
                 reply->deleteLater();
                 const bool nextApi = !m_checksumApiUrl.trimmed().isEmpty()
                         && next == QUrl(m_checksumApiUrl.trimmed());
-                startChecksumRequest(next, nextApi, redirectsLeft - 1);
+                startChecksumRequest(next, nextApi, redirectsLeft - 1, next.host() == url.host() ? pinnedIp : QString());
                 return;
             }
             m_downloading = false;
@@ -957,31 +1408,43 @@ void UpdateChecker::startChecksumRequest(const QUrl &url, bool apiAccept, int re
         reply->deleteLater();
 
         if (wasCancelled) {
-            m_downloading = false;
-            m_downloadingChecksum = false;
-            emit stateChanged();
-            emit downloadChanged();
+            // 主动取消：清掉 .part 等临时状态并立刻发 downloadCancelled（不弹错误框）。
+            resetDownloadState(true);
             setStatus(QStringLiteral("已取消下载"));
+            emit downloadCancelled();
+            return;
+        }
+        if (localErr.isEmpty() && needsDnsFallback(url, pinnedIp, reply->error(), http)) {
+            const quint64 gen = m_retryGeneration;
+            retryWithDoh(url, [this, url, apiAccept, redirectsLeft, gen, netErr](const QString &ip, bool ok) {
+                if (gen != m_retryGeneration)
+                    return;
+                if (ok) {
+                    startChecksumRequest(url, apiAccept, redirectsLeft, ip);
+                } else {
+                    failDownloadInternal(QStringLiteral("无法下载 SHA-256 校验文件：%1（备用解析亦失败）").arg(netErr), true);
+                }
+            });
             return;
         }
         if (!localErr.isEmpty()) {
-            failDownload(localErr);
+            failDownloadInternal(localErr, false);
             return;
         }
         if (!netErr.isEmpty()) {
-            failDownload(QStringLiteral("无法下载 SHA-256 校验文件：%1").arg(netErr));
+            failDownloadInternal(QStringLiteral("无法下载 SHA-256 校验文件：%1").arg(netErr), true);
             return;
         }
         const QString fileHash = findChecksumForFile(*collected, m_assetName);
         if (fileHash.isEmpty()) {
-            failDownload(QStringLiteral("校验文件里找不到 %1 的 SHA-256 记录，已拒绝安装").arg(m_assetName));
+            failDownloadInternal(QStringLiteral("校验文件里找不到 %1 的 SHA-256 记录，已拒绝安装").arg(m_assetName), false);
             return;
         }
         beginPackageDownload(fileHash);
     });
 }
 
-void UpdateChecker::beginPackageDownload(const QString &expectedSha256)
+void UpdateChecker::beginPackageDownload(const QString &expectedSha256, bool resumePartial)
 {
     m_downloadIdleTimer->stop();
     if (m_downloadReply) {
@@ -996,15 +1459,15 @@ void UpdateChecker::beginPackageDownload(const QString &expectedSha256)
         m_downloadFile = nullptr;
     }
     if (!isValidSha256Hex(expectedSha256)) {
-        failDownload(QStringLiteral("缺少有效的 SHA-256 校验值，已拒绝下载"));
+        failDownloadInternal(QStringLiteral("缺少有效的 SHA-256 校验值，已拒绝下载"), false);
         return;
     }
 
     const QUrl url = assetDownloadUrl();
     if (!url.isValid() || url.isEmpty() || !isTransportAllowed(url)) {
-        failDownload(url.isValid() && !url.isEmpty()
+        failDownloadInternal(url.isValid() && !url.isEmpty()
                              ? transportErrorMessage(url)
-                             : QStringLiteral("安装包地址无效"));
+                             : QStringLiteral("安装包地址无效"), false);
         return;
     }
     const bool useApiUrl = !m_assetApiUrl.trimmed().isEmpty() && url == QUrl(m_assetApiUrl.trimmed());
@@ -1018,49 +1481,94 @@ void UpdateChecker::beginPackageDownload(const QString &expectedSha256)
 
     const QString dirPath = downloadDirectory();
     if (!QDir().mkpath(dirPath)) {
-        failDownload(QStringLiteral("无法创建下载目录 %1").arg(QDir::toNativeSeparators(dirPath)));
+        failDownloadInternal(QStringLiteral("无法创建下载目录 %1").arg(QDir::toNativeSeparators(dirPath)), false);
         return;
     }
     const QString finalPath = QDir(dirPath).absoluteFilePath(fileName);
-    const QString tempPath = finalPath + QStringLiteral(".part");
-    QFile::remove(tempPath);
+    // 主源与备用源各自使用独立的断点临时文件：防止两边包字节不同时把断点字节串在一起，
+    // 拼出必然校验失败但已下载几十 MB 的混合文件。
+    const QString tempPath = finalPath + (m_mirrorActive ? QStringLiteral(".gc.part")
+                                                         : QStringLiteral(".gh.part"));
+
+    qint64 offset = 0;
+    if (resumePartial && QFileInfo::exists(tempPath)) {
+        offset = QFileInfo(tempPath).size();
+        if (offset <= 0 || (m_assetSize > 0 && offset >= m_assetSize))
+            offset = 0;
+    }
+    if (offset == 0)
+        QFile::remove(tempPath);
+
     m_tempPath = tempPath;
     m_downloadCancelled = false;
     m_downloadFailureReason.clear();
+    m_downloadInterrupted = false;
     m_downloadingChecksum = false;
     m_downloading = true;
-    m_progress = 0.0;
+    m_speedBps = 0;
+    m_speedSamples.clear();
+    m_speedSamples.push_back({ QDateTime::currentMSecsSinceEpoch(), 0 });
+    m_lastSpeedTickMs = QDateTime::currentMSecsSinceEpoch();
+    m_receivedBase = offset;
+    m_sessionBytes = 0;
+    m_totalBytes = m_assetSize > 0 ? m_assetSize : 0;
+    m_progress = (m_totalBytes > 0) ? qBound<qreal>(0.0, static_cast<qreal>(offset) / m_totalBytes, 1.0) : 0.0;
+
     emit stateChanged();
     emit downloadChanged();
-    setStatus(QStringLiteral("正在下载 %1（0%）").arg(fileName));
-    startPackageRequest(url, tempPath, finalPath, expectedSha256, useApiUrl, 5);
+    setStatus(QStringLiteral("正在下载 %1（%2%）").arg(fileName)
+                  .arg(qRound(m_progress * 100)));
+    startPackageRequest(url, tempPath, finalPath, expectedSha256, useApiUrl, 5, QString(), offset);
 }
 
 void UpdateChecker::startPackageRequest(const QUrl &url, const QString &tempPath,
                                         const QString &finalPath, const QString &expectedSha256,
-                                        bool apiAccept, int redirectsLeft)
+                                        bool apiAccept, int redirectsLeft,
+                                        const QString &pinnedIp, qint64 resumeOffset)
 {
     m_tempPath = tempPath;
     m_downloadFile = new QFile(tempPath);
-    if (!m_downloadFile->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    if (!m_downloadFile->open(QIODevice::WriteOnly
+                              | (resumeOffset > 0 ? QIODevice::Append : QIODevice::Truncate))) {
         const QString err = m_downloadFile->errorString();
         m_downloadFile->close();
         m_downloadFile->deleteLater();
         m_downloadFile = nullptr;
-        m_tempPath.clear();
-        failDownload(QStringLiteral("无法写入 %1（%2）")
-                             .arg(QDir::toNativeSeparators(tempPath), err));
+        failDownloadInternal(QStringLiteral("无法写入 %1（%2）")
+                             .arg(QDir::toNativeSeparators(tempPath), err), false);
         return;
     }
+    if (resumeOffset > 0)
+        m_downloadFile->seek(resumeOffset);
 
-    QNetworkRequest request = makeRequest(url, true);
+    QNetworkRequest request = makeRequest(url, true, pinnedIp);
     if (apiAccept)
         request.setRawHeader("Accept", "application/octet-stream");
+    if (resumeOffset > 0)
+        request.setRawHeader("Range", QByteArray("bytes=") + QByteArray::number(resumeOffset) + "-");
 
     QNetworkReply *reply = network()->get(request);
     m_downloadReply = reply;
     m_downloadIdleTimer->start();
+    m_speedEmitTimer->start();
 
+    // 断点续传协商：在收到响应头（metaDataChanged，先于任何 readyRead）时确认服务端是否真的支持 206。
+    // 若我们发了 Range 但服务端回 200（返回全量），立刻把文件截断为 0 并定位到开头，从头写；
+    // 若返回 416（本地 .part 比远端还大），交给 finished 分支删 .part 重新下载。
+    connect(reply, &QNetworkReply::metaDataChanged, this, [this, reply, resumeOffset] {
+        if (m_downloadReply != reply || !m_downloadFile || !m_downloadFile->isOpen())
+            return;
+        const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (resumeOffset > 0 && code == 200) {
+            m_downloadFile->resize(0);
+            m_downloadFile->seek(0);
+            m_receivedBase = 0;
+            m_sessionBytes = 0;
+            m_progress = 0.0;
+        } else if (resumeOffset > 0 && code == 206) {
+            // 确认从断点继续写（文件指针已在 resumeOffset）
+        }
+    });
     connect(reply, &QNetworkReply::readyRead, this, [this, reply] {
         if (m_downloadReply != reply) {
             reply->readAll();
@@ -1082,13 +1590,36 @@ void UpdateChecker::startPackageRequest(const QUrl &url, const QString &tempPath
         if (!m_downloading)
             return;
         m_downloadIdleTimer->start();
-        if (total > 0)
-            m_progress = qBound<qreal>(0.0, static_cast<qreal>(received) / total, 1.0);
-        emit downloadChanged();
+        m_sessionBytes = received;
+        if (total > 0) {
+            const qint64 allTotal = m_receivedBase + total;
+            m_totalBytes = allTotal;
+            m_progress = qBound<qreal>(0.0, static_cast<qreal>(m_receivedBase + received)
+                                              / static_cast<qreal>(allTotal), 1.0);
+        } else if (m_totalBytes > 0) {
+            m_progress = qBound<qreal>(0.0, static_cast<qreal>(m_receivedBase + received)
+                                              / static_cast<qreal>(m_totalBytes), 1.0);
+        }
+        // 200ms 节流发 downloadChanged，避免小块高频刷新 UI
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        m_speedSamples.push_back({ now, m_sessionBytes });
+        if (now - m_lastSpeedTickMs >= 180) {
+            m_lastSpeedTickMs = now;
+            while (m_speedSamples.size() > 2 && now - m_speedSamples.front().first > 3000)
+                m_speedSamples.pop_front();
+            if (m_speedSamples.size() >= 2) {
+                const qint64 dt = now - m_speedSamples.front().first;
+                const qint64 db = m_speedSamples.back().second - m_speedSamples.front().second;
+                if (dt >= 150)
+                    m_speedBps = db * 1000 / dt;
+            }
+            emit downloadChanged();
+        }
     });
     connect(reply, &QNetworkReply::finished, this,
-            [this, reply, url, finalPath, tempPath, expectedSha256, redirectsLeft] {
+            [this, reply, url, finalPath, tempPath, expectedSha256, apiAccept, redirectsLeft, pinnedIp, resumeOffset] {
         m_downloadIdleTimer->stop();
+        m_speedEmitTimer->stop();
         if (m_downloadReply != reply) {
             reply->deleteLater();
             return;
@@ -1119,78 +1650,108 @@ void UpdateChecker::startPackageRequest(const QUrl &url, const QString &tempPath
         }
 
         const bool wasCancelled = m_downloadCancelled;
-        const QString ioFailure = (!ioOk || !m_downloadFailureReason.isEmpty())
-                ? m_downloadFailureReason : QString();
+        const QString ioFailure = ioOk ? QString() : m_downloadFailureReason;
         m_downloadFailureReason.clear();
-
-        // 手动跟随重定向（ManualRedirectPolicy 下 3xx 无网络错误，需要在此识别 Location）。
         const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (!wasCancelled && httpStatus >= 301 && httpStatus <= 308
-            && (httpStatus == 301 || httpStatus == 302 || httpStatus == 303
-                || httpStatus == 307 || httpStatus == 308)) {
+
+        // 手动跟随重定向
+        if (!wasCancelled && httpStatus >= 301 && httpStatus <= 308) {
             const QUrl loc = reply->header(QNetworkRequest::LocationHeader).toUrl();
-            const QUrl next = loc.isValid() ? reply->url().resolved(loc) : QUrl();
+            const QUrl next = loc.isValid() ? url.resolved(loc) : QUrl();
             QString reason;
             if (redirectsLeft > 0 && !next.isEmpty()
                 && isRedirectAllowed(url, next, &reason)) {
-                QFile::remove(tempPath);
-                m_progress = 0.0;
-                reply->deleteLater();
                 const bool nextApi = !m_assetApiUrl.trimmed().isEmpty()
                         && next == QUrl(m_assetApiUrl.trimmed());
-                startPackageRequest(next, tempPath, finalPath, expectedSha256, nextApi, redirectsLeft - 1);
+                const qint64 nextOffset = (next.host() == url.host()) ? resumeOffset : 0;
+                const qint64 existing = nextOffset > 0 ? QFileInfo(tempPath).size() : 0;
+                reply->deleteLater();
+                m_downloading = true;
+                emit stateChanged();
+                startPackageRequest(next, tempPath, finalPath, expectedSha256, nextApi, redirectsLeft - 1,
+                                    next.host() == url.host() ? pinnedIp : QString(), existing);
                 return;
             }
-            m_downloadCancelled = false;
             m_downloading = false;
             m_downloadingChecksum = false;
-            m_tempPath.clear();
             m_progress = 0.0;
-            m_readyToInstall = false;
-            m_downloadedPath.clear();
+            m_speedBps = 0;
             QFile::remove(tempPath);
             emit stateChanged();
             emit downloadChanged();
-            setStatus(QStringLiteral("下载失败：重定向被拒绝（%1），未生成可安装文件")
+            setStatus(QStringLiteral("下载失败：重定向被拒绝（%1）")
                               .arg(redirectsLeft <= 0 ? QStringLiteral("重定向次数过多")
                                                      : (reason.isEmpty() ? QStringLiteral("地址无效") : reason)));
             reply->deleteLater();
             return;
         }
 
+        // 校验 Range 416（本地 .part 可能比源文件还大）：删 .part 从头下一次
+        if (httpStatus == 416 && !wasCancelled) {
+            QFile::remove(tempPath);
+            reply->deleteLater();
+            m_downloading = false;
+            beginPackageDownload(expectedSha256, false);
+            return;
+        }
+
         m_downloadCancelled = false;
-        m_downloading = false;
-        m_tempPath.clear();
 
         if (wasCancelled) {
             QFile::remove(tempPath);
             m_progress = 0.0;
+            m_speedBps = 0;
+            m_downloadInterrupted = false;
+            m_readyToInstall = false;
+            m_downloadedPath.clear();
             emit stateChanged();
             emit downloadChanged();
             setStatus(QStringLiteral("已取消下载"));
+            emit downloadCancelled();
             reply->deleteLater();
             return;
         }
         if (!ioFailure.isEmpty()) {
-            QFile::remove(tempPath);
-            emit stateChanged();
-            emit downloadChanged();
-            setStatus(QStringLiteral("下载失败：%1").arg(ioFailure));
+            m_downloading = false;
+            m_speedBps = 0;
+            failDownloadInternal(ioFailure, false);
             reply->deleteLater();
             return;
         }
-        if (reply->error() != QNetworkReply::NoError) {
-            const QString err = reply->errorString().trimmed();
-            QFile::remove(tempPath);
-            m_progress = 0.0;
-            emit stateChanged();
-            emit downloadChanged();
-            setStatus(QStringLiteral("下载失败：%1").arg(err));
+        if (reply->error() != QNetworkReply::NoError || (httpStatus > 0 && httpStatus != 200 && httpStatus != 206)) {
+            const QString err = (reply->error() != QNetworkReply::NoError)
+                    ? reply->errorString().trimmed()
+                    : QStringLiteral("HTTP %1").arg(httpStatus);
+            if (needsDnsFallback(url, pinnedIp, reply->error(), httpStatus)) {
+                reply->deleteLater();
+                const quint64 gen = m_retryGeneration;
+                setStatus(QStringLiteral("正在重试连接…"));
+                retryWithDoh(url, [this, url, tempPath, finalPath, expectedSha256, apiAccept, redirectsLeft, gen, resumeOffset, err](const QString &ip, bool ok) {
+                    if (gen != m_retryGeneration)
+                        return;
+                    if (ok) {
+                        m_downloading = true;
+                        m_downloadingChecksum = false;
+                        emit stateChanged();
+                        const qint64 existing = resumeOffset > 0 ? QFileInfo(tempPath).size() : 0;
+                        startPackageRequest(url, tempPath, finalPath, expectedSha256, apiAccept, redirectsLeft, ip, existing);
+                    } else {
+                        failDownloadInternal(err, true);
+                    }
+                });
+                return;
+            }
+            // 网络错误 / 超时 / 断流：GitHub 主源保留 .part 并进入「切换备用源」提示，不弹错误框
+            failDownloadInternal(err, true);
             reply->deleteLater();
             return;
         }
 
-        // 1) 文件大小核对（Release 给了 size 且 > 0 时）
+        m_downloading = false;
+        m_speedBps = 0;
+        m_downloadInterrupted = false;
+
+        // 1) 文件大小核对（按实际文件字节数核对完整大小）
         const qint64 actualSize = QFileInfo(tempPath).size();
         if (m_assetSize > 0 && actualSize != m_assetSize) {
             QFile::remove(tempPath);
@@ -1202,7 +1763,7 @@ void UpdateChecker::startPackageRequest(const QUrl &url, const QString &tempPath
             reply->deleteLater();
             return;
         }
-        // 2) 流式 SHA-256 强校验（不把整份安装包读进内存）
+        // 2) 流式 SHA-256 强校验
         const QString actualHash = sha256HexForFile(tempPath);
         if (actualHash.isEmpty() || actualHash.compare(expectedSha256, Qt::CaseInsensitive) != 0) {
             QFile::remove(tempPath);
@@ -1225,19 +1786,21 @@ void UpdateChecker::startPackageRequest(const QUrl &url, const QString &tempPath
             reply->deleteLater();
             return;
         }
+        m_tempPath.clear();
         m_downloadedPath = finalPath;
         m_readyToInstall = true;
         m_progress = 1.0;
         emit stateChanged();
         emit downloadChanged();
-        setStatus(QStringLiteral("更新包已下载并通过 SHA-256 校验：点击“安装更新”开始安装"));
+        setStatus(QStringLiteral("更新包已下载并通过 SHA-256 校验：点击“安装”开始安装"));
         reply->deleteLater();
     });
 }
 
-void UpdateChecker::failDownload(const QString &reason)
+void UpdateChecker::failDownloadInternal(const QString &reason, bool isNetworkFailure)
 {
     m_downloadIdleTimer->stop();
+    m_speedEmitTimer->stop();
     if (m_downloadReply) {
         disconnect(m_downloadReply, nullptr, this, nullptr);
         m_downloadReply->abort();
@@ -1249,13 +1812,35 @@ void UpdateChecker::failDownload(const QString &reason)
         m_downloadFile->deleteLater();
         m_downloadFile = nullptr;
     }
-    if (!m_tempPath.isEmpty())
-        QFile::remove(m_tempPath);
-    m_tempPath.clear();
+
+    // 只有在主源（GitHub）发生真实“网络中断 / 超时 / 连接失败”时才按断流处理：
+    // 保留 .part 进度、不弹错误框、提示切换备用下载源。业务校验失败、磁盘写入错误、
+    // 安装包大小不符或备用源本身失败一律走正常报错（删除对应的损坏 .part）。
+    const bool treatInterrupted = isNetworkFailure && !m_mirrorActive;
+
     m_downloading = false;
     m_downloadingChecksum = false;
     m_downloadCancelled = false;
     m_downloadFailureReason.clear();
+    m_speedBps = 0;
+
+    if (treatInterrupted) {
+        m_downloadInterrupted = true;
+        if (m_assetSize > 0 && !m_tempPath.isEmpty()) {
+            const qreal sz = QFileInfo(m_tempPath).size();
+            if (sz > 0)
+                m_progress = qBound<qreal>(0.0, sz / static_cast<qreal>(m_assetSize), 1.0);
+        }
+        emit stateChanged();
+        emit downloadChanged();
+        setStatus(QStringLiteral("当前 GitHub 源连接较慢或已中断，可切换备用下载源下载"));
+        return;
+    }
+
+    if (!m_tempPath.isEmpty())
+        QFile::remove(m_tempPath);
+    m_tempPath.clear();
+    m_downloadInterrupted = false;
     m_progress = 0.0;
     emit stateChanged();
     emit downloadChanged();
@@ -1265,16 +1850,29 @@ void UpdateChecker::failDownload(const QString &reason)
 
 void UpdateChecker::cancelDownload()
 {
-    if (!m_downloading)
+    if (!m_downloading) {
+        if (m_downloadInterrupted) {
+            m_downloadInterrupted = false;
+            setStatus(QStringLiteral("已取消下载"));
+            emit downloadChanged();
+        }
         return;
+    }
     m_downloadCancelled = true;
     m_downloadFailureReason.clear();
+    // 立即中止并清理全部下载状态（含 DoH 重试中的请求），同步发出 downloadCancelled。
+    // 旧实现只调 reply->abort()、等 finished 信号异步收尾，期间 closePolicy 仍是 NoAutoClose、
+    // 界面卡在下载态，甚至把上层刚打开的设置抽屉挡住，看起来像是“关不掉 / 又弹出旧窗口”。
     if (m_downloadReply) {
+        disconnect(m_downloadReply, nullptr, this, nullptr);
         m_downloadReply->abort();
-    } else {
-        resetDownloadState(true);
-        setStatus(QStringLiteral("已取消下载"));
+        m_downloadReply->deleteLater();
+        m_downloadReply = nullptr;
     }
+    m_downloadCancelled = false;
+    resetDownloadState(true);
+    setStatus(QStringLiteral("已取消下载"));
+    emit downloadCancelled();
 }
 
 void UpdateChecker::openDownloadFolder()

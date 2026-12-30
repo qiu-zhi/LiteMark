@@ -721,7 +721,7 @@ Item {
         let a;
         if (root.count <= 0) a = 0;
         else if (dragging ? dragAccY <= 0.5 : root.atTop) a = 0;
-        else if (dragging ? (dragLimit > 0 && dragAccY >= dragLimit - 0.5) : root.atBottom)
+        else if (dragging ? dragAtEnd : root.atBottom)
             a = root.count - 1;
         else a = firstLineF;
         if (Math.abs(a - syncAnchor) > 0.0005) syncAnchor = a;
@@ -730,9 +730,10 @@ Item {
 
     // 不可滚动时按"在顶部"处理（滑块在顶、进度 0），不能判成到底：
     // 高度表冷启动时总高为 0，判成到底会让滑块初始贴在底部。
-    readonly property bool atTop: scrollMax <= 0.5 || paint.contentY <= 0.5
-    readonly property bool atBottom: scrollMax > 0.5 && root.count > 0
-                                    && paint.contentY >= scrollMax - 0.5
+    readonly property bool pinEndActive: paint.pinEnd
+    readonly property bool atTop: !pinEndActive && (scrollMax <= 0.5 || paint.contentY <= 0.5)
+    readonly property bool atBottom: pinEndActive || (scrollMax > 0.5 && root.count > 0
+                                    && paint.contentY >= scrollMax - 0.5)
     onAtBottomChanged: refreshAnchor()
 
     // contentY 变化 → 刷新首行 / 锚点 / 记录移动时间
@@ -740,6 +741,16 @@ Item {
         target: paint
         function onContentYChanged() {
             root.lastMoveMs = Date.now();
+            root.refreshFirstLine();
+            root.refreshAnchor();
+        }
+        function onPinEndChanged() {
+            root.refreshFirstLine();
+            root.refreshAnchor();
+        }
+        function onTotalChanged() {
+            // 高度账变了（图片加载、字号、外推修正）：即便 contentY 数值没变，
+            // 相对进度 / atBottom 也变了，首行和锚点必须跟着刷新。
             root.refreshFirstLine();
             root.refreshAnchor();
         }
@@ -782,8 +793,29 @@ Item {
 
     // ---- 定位（contentY 即记账坐标，直接写，精确） ----
     function setScrollY(y) {
-        paint.contentY = Math.max(0, Math.min(root.scrollMax, y));
-        reanchorDrag();
+        // 夹取交给 C++ setContentY 的活账 scrollMax()；QML 这里直接读 paint.scrollMax
+        // 活值，不经过 root.scrollMax 绑定缓存。写小于 scrollMax-2 的值会自动解除钉底。
+        const mx = Math.max(0, paint.scrollMax);
+        paint.contentY = Math.max(0, Math.min(mx, y));
+        if (root.dragging)
+            reanchorDrag();
+    }
+    // 按滚动进度百分比落位（联动同步用）：两端贴死 0 / 钉底，中段按活账上限比例。
+    function positionAtProgress(p) {
+        if (root.count <= 0)
+            return;
+        anchorFreezeUntil = Date.now() + 300;
+        const clamped = Math.max(0, Math.min(1, p));
+        if (clamped <= 0.0005) { scrollToStart(); return; }
+        if (clamped >= 0.9995) { scrollToEnd(); return; }
+        const mx = Math.max(0, paint.scrollMax);
+        if (mx <= 0.5) { paint.releaseEnd(); return; }
+        if (paint.pinEnd)
+            paint.releaseEnd();
+        setScrollY(clamped * mx);
+        root.refreshFirstLine();
+        root.refreshAnchor();
+        root.lineScrolled();
     }
     function scrollToStart() { setScrollY(0); }
     function scrollToEnd() {
@@ -835,6 +867,17 @@ Item {
     function delegateAt(line) { return null; }
     function reanchorDrag() {
         dragAccY = paint.contentY;
+        // 拖动途中外部 setScrollY（如松手事件丢失后的兜底归位）也要让滑块跟上。
+        if (root.dragging && Math.abs(dragP - (paint.scrollMax > 0 ? paint.contentY / paint.scrollMax : 0)) > 0.0005) {
+            const mx = Math.max(0, paint.scrollMax);
+            if (!paint.pinEnd) {
+                dragP = mx > 0.5 ? Math.max(0, Math.min(1, paint.contentY / mx)) : 0;
+                dragAtEnd = false;
+            } else {
+                dragP = 1;
+                dragAtEnd = true;
+            }
+        }
         snapValid = false;
     }
 
@@ -858,51 +901,80 @@ Item {
     property real dragK: 1
     property real dragLimit: 0
     property real dragAccY: 0
+    // 滑块在轨道里的比例位置（0..1）与按下点在滑块上的偏移。
+    // 拖动全程滑块位置 = 指针推出来的 dragP，松手不做任何吸附跳转：
+    // 指针到 1 时内容已经钉底（总高随图片/实测再涨也贴着真底），
+    // 指针离开 1 立即按当前活账上限落回精确像素 —— 手感 = 画面 = 进度。
+    property real dragP: 0
+    property real dragGrabOff: -1
+    property bool dragAtEnd: false
     property bool snapValid: false
     property double syncPrefixUntil: 0
 
+    function applyDragPixel(y) {
+        const liveH = thumbH;
+        const span = Math.max(1, track.height - liveH);
+        const grab = dragGrabOff >= 0 ? Math.min(liveH, Math.max(0, dragGrabOff)) : liveH / 2;
+        const p = Math.max(0, Math.min(1, (y - grab) / span));
+        dragP = p;
+        dragLimit = Math.max(1, paint.scrollMax);
+        dragAtEnd = p >= 0.9995;
+        if (dragAtEnd) {
+            // 到端点：钉底是状态位，末行贴底；总高后续增长也不会露出"假到底"。
+            if (!paint.pinEnd)
+                paint.pinToEnd();
+            else
+                paint.contentY = paint.scrollMax;
+            dragAccY = paint.scrollMax;
+        } else {
+            const mx = Math.max(0, paint.scrollMax);
+            dragAccY = p * mx;
+            if (paint.pinEnd)
+                paint.releaseEnd();
+            paint.contentY = Math.min(mx, dragAccY);
+        }
+    }
+
     function beginScrollDrag(y) {
         const liveY = thumbY, liveH = thumbH;
+        dragGrabOff = (y >= liveY - 4 && y <= liveY + liveH + 4) ? (y - liveY) : -1;
+        dragP = liveY / Math.max(1, track.height - liveH);
+        dragAtEnd = false;
         dragging = true;
         root.scrollDragStarted();
         dragThumbH = liveH;
-        dragLimit = Math.max(1, root.scrollMax);
+        dragLimit = Math.max(1, paint.scrollMax);
         dragK = dragLimit / Math.max(1, track.height - liveH);
         dragAccY = paint.contentY;
         buildPrefix();
         dragLastY = y;
-        const onThumb = y >= liveY - 4 && y <= liveY + liveH + 4;
-        if (!onThumb) dragToPixel((y - liveH / 2) / Math.max(1, track.height - liveH));
+        applyDragPixel(y);
     }
     function dragScrollTo(y) {
         if (!dragging) return;
-        const dy = y - dragLastY; dragLastY = y;
-        const magnet = Math.max(1, dragK * 1.5);
-        const liveMax = Math.max(dragLimit, root.scrollMax);
-        const atEdgeEnd = y >= track.height - 1, atEdgeTop = y <= 1;
-        if (dy === 0 && !atEdgeEnd && !atEdgeTop) return;
-        const next = dragAccY + dy * dragK;
-        if (atEdgeEnd || next >= dragLimit - magnet) { dragLimit = liveMax; dragAccY = dragLimit; }
-        else if (atEdgeTop || next <= magnet) dragAccY = 0;
-        else dragAccY = Math.max(0, Math.min(dragLimit, next));
-        root.setScrollY(dragAccY);
+        dragLastY = y;
+        applyDragPixel(y);
+        root.refreshFirstLine();
         root.refreshAnchor();
         root.lineScrolled();
     }
     function dragToPixel(p) {
-        const ratio = Math.max(0, Math.min(1, p));
-        dragAccY = ratio * (dragLimit > 0 ? dragLimit : Math.max(1, root.scrollMax));
-        root.setScrollY(dragAccY);
+        if (!dragging) return;
+        const span = Math.max(1, track.height - thumbH);
+        const grab = dragGrabOff >= 0 ? dragGrabOff : thumbH / 2;
+        applyDragPixel(Math.max(0, Math.min(1, p)) * span + grab);
+        root.refreshFirstLine();
         root.refreshAnchor();
         root.lineScrolled();
     }
     function endScrollDrag() {
         if (!dragging) return;
         dragging = false;
-        const lim = Math.max(1, dragLimit);
-        const snap = Math.max(24, dragK * 1.5);
-        if (dragAccY >= lim - snap) scrollToEnd();
-        else if (dragAccY <= snap) scrollToStart();
+        // 不吸附、不补偿跳转：拖到底时早已钉底，停在哪儿就是哪儿。
+        if (!paint.pinEnd)
+            paint.contentY = Math.min(Math.max(0, paint.scrollMax), paint.contentY);
+        root.refreshFirstLine();
+        root.refreshAnchor();
         root.scrollDragEnded();
     }
     Connections {
@@ -917,11 +989,11 @@ Item {
     // 长度与中段进度用迟滞 displayMax（稳定、不抖）；端点由 atTop / atBottom（活账）
     // 直接吸附，保证"拖到底时滑块真贴底"。
     readonly property real progress: {
-        if (dragging && dragLimit > 0) return Math.max(0, Math.min(1, dragAccY / dragLimit));
+        if (dragging) return dragP;
         if (root.atBottom && count > 0) return 1;
-        if (root.atTop) return 0;
-        if (displayMax <= 0) return 0;
-        return Math.max(0, Math.min(1, viewTopAccounted / displayMax));
+        if (root.atTop || scrollMax <= 0) return 0;
+        // 与 thumbY / C++ contentY 同一对活账坐标，杜绝"分子活账、分母迟滞"造成的错位。
+        return Math.max(0, Math.min(1, paint.contentY / Math.max(1, paint.scrollMax)));
     }
     readonly property real thumbH: {
         if (dragging && dragThumbH > 0) return dragThumbH;
@@ -929,14 +1001,7 @@ Item {
         if (t <= 0) return track.height;
         return Math.max(28, Math.min(track.height, track.height * paint.viewportH / t));
     }
-    readonly property real thumbY: {
-        if (dragging && dragLimit > 0)
-            return (track.height - thumbH) * Math.min(1, Math.max(0, dragAccY / dragLimit));
-        if (root.atBottom && count > 0) return track.height - thumbH;
-        if (root.atTop) return 0;
-        if (displayMax <= 0) return 0;
-        return (track.height - thumbH) * Math.min(1, Math.max(0, viewTopAccounted / displayMax));
-    }
+    readonly property real thumbY: (track.height - thumbH) * root.progress
 
     // ---- 让边：无边框窗口右侧有 5px 拉伸热区，滚动条不能贴窗口边 ----
     // 精简模式顶部还有 36px 拖动带（readDrag）。滚动条贴边放时滑块右半边正好落在

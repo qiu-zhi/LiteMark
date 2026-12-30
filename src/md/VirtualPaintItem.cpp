@@ -16,6 +16,9 @@
 #include <QQuickWindow>
 #include <QSet>
 #include <QTextBlock>
+#include <QCoreApplication>
+#include <QThread>
+#include <QPointer>
 #include <QTextBlockFormat>
 #include <QTextCursor>
 #include <QTextLayout>
@@ -177,6 +180,8 @@ VirtualPaintItem::VirtualPaintItem(QQuickItem *parent)
     // 未量到行的默认估值：不能让它是 0，否则首帧 rowAtY 把视口算到末行、
     // 一次性排版全文（10M 文档首帧卡死）。用正文行高作下限估计。
     m_ledger.setListAvg(qMax(16.0, m_baseSize * m_lineSpacing));
+    connect(&m_ledger, &HeightLedger::changed, this,
+            &VirtualPaintItem::scheduleLedgerNotify, Qt::DirectConnection);
 
     // 图片到位：尺寸确定了，行高要跟着改 —— 所有图片行重新量一遍。
     connect(PreviewImageCache::global(), &PreviewImageCache::imageReady, this, [this] {
@@ -189,6 +194,9 @@ VirtualPaintItem::VirtualPaintItem(QQuickItem *parent)
             if (m_model->lineRecord(i).kind == LineImage)
                 layout(i);
         }
+        // 图片真实高度会改动高度账（预置时的 200 占位高换成实测高）：
+        // 重排完主动发一次总高通知，不等下一帧 renderFrame 比对。
+        emit totalChanged();
     });
     // 动图换帧：只是画面变了，行高没变，重画即可（布局缓存不动）。
     connect(PreviewImageCache::global(), &PreviewImageCache::frameTick, this, [this] {
@@ -583,6 +591,8 @@ void VirtualPaintItem::setLineSpacing(qreal v)
     if (qFuzzyCompare(m_lineSpacing, c)) return;
     m_lineSpacing = c; clearLayoutCache(); invalidateFrame();
     m_ledger.setListAvg(qMax(16.0, m_baseSize * m_lineSpacing));
+    m_ledger.reset();
+    m_ledger.setCount(m_model ? m_model->count() : 0);
     requestPreseed();
     emit lineSpacingChanged(); emit totalChanged();
 }
@@ -723,7 +733,9 @@ quint64 VirtualPaintItem::signature(int line) const
     const LineRecord rec = m_model->lineRecord(line);
     const bool hidden = m_model->lineHidden(line);
     return (quint64(qRound(m_colWidth)) << 32) ^ (quint64(m_baseSize) << 16)
-           ^ (quint64(rec.length) << 8) ^ quint64(rec.kind) ^ (hidden ? 1ULL << 63 : 0);
+           ^ (quint64(rec.length) << 8) ^ quint64(rec.kind) ^ (hidden ? 1ULL << 63 : 0)
+           ^ (quint64(rec.flags & 0xF) << 40) ^ (quint64(m_lineSpacing * 100) << 44)
+           ^ (quint64(m_showImages ? 1 : 0) << 62);
 }
 
 qreal VirtualPaintItem::linePadTop(const LineRecord &rec) const
@@ -934,7 +946,6 @@ VirtualPaintItem::LineLayout VirtualPaintItem::layout(int line) const
                             + ((rec.flags & FlagBlockFirst) ? 8 : 2) + 2;
             } else {
                 const int n = pending.size();
-                const qreal gap = n > 1 ? kImageGap : 0.0;
                 QVector<qreal> widths(n, 1.0), heights(n, 1.0);
                 for (int i = 0; i < n; ++i) {
                     const PendingImage &p = pending.at(i);
@@ -947,8 +958,9 @@ VirtualPaintItem::LineLayout VirtualPaintItem::layout(int line) const
                     } else if (hasNat) {
                         w = qMin<qreal>(p.nat.width(), m_colWidth);
                     } else {
-                        w = qMin<qreal>(m_colWidth,
-                                        n == 1 ? 320.0 : m_colWidth / n);
+                        // 都没给尺寸：同一组的 n 张按等分版心排（扣掉图间距），单张保守给 320。
+                        w = n == 1 ? qMin<qreal>(m_colWidth, 320.0)
+                                   : qMax<qreal>(1.0, (m_colWidth - kImageGap * (n - 1)) / n);
                     }
                     if (w <= 0)
                         w = 1;
@@ -967,37 +979,67 @@ VirtualPaintItem::LineLayout VirtualPaintItem::layout(int line) const
                     widths[i] = w;
                     heights[i] = qMax<qreal>(1, h);
                 }
-                qreal sumW = 0;
-                qreal maxH = 0;
-                for (int i = 0; i < n; ++i) {
-                    sumW += widths.at(i);
-                    maxH = qMax(maxH, heights.at(i));
-                }
-                const qreal totalGap = gap * (n - 1);
-                if (sumW + totalGap > m_colWidth && sumW > 0) {
-                    const qreal k = qMax<qreal>(0.05,
-                            (m_colWidth - totalGap) / sumW);
-                    sumW = 0;
-                    maxH = 0;
+                // 流式排布：按顺序往当前行里放，当前行宽 + 间距 + 这张 > 版心宽就换行，
+                // 不再把整组压扁塞进同一行（用户报：两张 width=60% 放不进一行却并排挤着）。
+                // 例：三张 width="60%" 各自独占一行；两张 width="49%" 仍然并排。
+                // 只有单张图本身就比版心宽时才把它等比缩到版心内。
+                struct ImageRow {
+                    QVector<int> idx;
+                    qreal width = 0;
+                    qreal height = 0;
+                };
+                QVector<ImageRow> rows;
+                {
+                    ImageRow cur;
                     for (int i = 0; i < n; ++i) {
-                        widths[i] = qMax<qreal>(1, widths.at(i) * k);
-                        heights[i] = qMax<qreal>(1, heights.at(i) * k);
-                        sumW += widths.at(i);
-                        maxH = qMax(maxH, heights.at(i));
+                        qreal w = widths.at(i);
+                        qreal h = heights.at(i);
+                        if (w > m_colWidth) {
+                            const qreal k = m_colWidth / w;
+                            w = m_colWidth;
+                            h = qMax<qreal>(1, h * k);
+                            widths[i] = w;
+                            heights[i] = h;
+                        }
+                        const qreal addW = cur.idx.isEmpty() ? w : (kImageGap + w);
+                        if (!cur.idx.isEmpty() && cur.width + addW > m_colWidth + 0.5) {
+                            rows.append(cur);
+                            cur = ImageRow();
+                        }
+                        cur.width += cur.idx.isEmpty() ? w : (kImageGap + w);
+                        cur.height = qMax(cur.height, h);
+                        cur.idx.append(i);
                     }
+                    if (!cur.idx.isEmpty())
+                        rows.append(cur);
                 }
                 ll.imageAlign = m_model->lineAlign(line);
-                ll.imgTotalW = sumW + totalGap;
-                ll.images.reserve(n);
-                for (int i = 0; i < n; ++i) {
-                    LineLayout::ImagePart part;
-                    part.url = pending.at(i).url;
-                    part.width = widths.at(i);
-                    part.height = heights.at(i);
-                    part.alt = pending.at(i).alt;
-                    ll.images.append(part);
+                ll.images.resize(n);
+                // 每行独立按 <p align> 对齐（换行后对齐方式不变），行与行之间留 kImageGap。
+                qreal yOff = 6.0;
+                for (int r = 0; r < rows.size(); ++r) {
+                    const ImageRow &row = rows.at(r);
+                    qreal x = 0;
+                    if (ll.imageAlign == 1)
+                        x = qMax<qreal>(0, (m_colWidth - row.width) / 2.0);
+                    else if (ll.imageAlign == 2)
+                        x = qMax<qreal>(0, m_colWidth - row.width);
+                    ll.imgTotalW = qMax(ll.imgTotalW, row.width);
+                    for (int k = 0; k < row.idx.size(); ++k) {
+                        const int i = row.idx.at(k);
+                        LineLayout::ImagePart part;
+                        part.url = pending.at(i).url;
+                        part.width = widths.at(i);
+                        part.height = heights.at(i);
+                        part.alt = pending.at(i).alt;
+                        part.x = x;
+                        part.y = yOff + qMax<qreal>(0, (row.height - part.height) / 2.0);
+                        ll.images[i] = part;
+                        x += part.width + (k + 1 < row.idx.size() ? kImageGap : 0.0);
+                    }
+                    yOff += row.height + (r + 1 < rows.size() ? kImageGap : 0.0);
                 }
-                ll.height = maxH + 12;
+                ll.height = yOff + 6.0;
             }
         }
     } else if (rec.kind == LineToc) {
@@ -1172,16 +1214,39 @@ VirtualPaintItem::LineLayout VirtualPaintItem::layout(int line) const
             ll.doc = doc;
         }
     }
-    m_ledger.report(line, ll.height);
     {
         QMutexLocker lk(&m_cacheMutex);
         // 两个线程可能同时排同一行（渲染线程画图 / GUI 线程命中），先插的算数。
+        // 命中已有同签名缓存时，账本必须报**缓存里那一份**的高度，
+        // 否则账本存新高度、画面用旧高度，两边越差越远。
         auto it = m_cache.constFind(line);
-        if (it != m_cache.constEnd() && it->sig == sig)
+        if (it != m_cache.constEnd() && it->sig == sig) {
+            m_ledger.report(line, it->height);
             return it.value();
+        }
         m_cache.insert(line, ll);
     }
+    m_ledger.report(line, ll.height);
     return ll;
+}
+
+void VirtualPaintItem::scheduleLedgerNotify()
+{
+    // HeightLedger::report 在持锁期间 emit changed()，绝不能在本槽里碰账本或直发
+    // totalChanged（QML 绑定会回头读 scrollMax() 抢同一把递归锁，跨线程还会死锁）。
+    // 只置原子标志 + 队列投递到 GUI 线程合并。
+    bool expected = false;
+    if (!m_ledgerNotifyQueued.compare_exchange_strong(expected, true))
+        return;
+    QPointer<VirtualPaintItem> self(this);
+    QMetaObject::invokeMethod(QCoreApplication::instance(), [self] {
+        if (!self)
+            return;
+        self->m_ledgerNotifyQueued.store(false, std::memory_order_relaxed);
+        emit self->totalChanged();
+        if (self->m_pinEnd)
+            emit self->contentYChanged();
+    }, Qt::QueuedConnection);
 }
 
 void VirtualPaintItem::clearLayoutCache() const
@@ -1827,31 +1892,25 @@ void VirtualPaintItem::drawLine(QPainter &p, int line, qreal y) const
     }
     case LineImage: {
         if (m_showImages && !ll.images.isEmpty()) {
-            qreal x = 0;
-            if (ll.imageAlign == 1)
-                x = qMax<qreal>(0, (w - ll.imgTotalW) / 2.0);
-            else if (ll.imageAlign == 2)
-                x = qMax<qreal>(0, w - ll.imgTotalW);
-            const qreal rowH = qMax<qreal>(1, ll.height - 12.0);
             const qreal dpr = p.device() ? p.device()->devicePixelRatioF() : 1.0;
-            for (int i = 0; i < ll.images.size(); ++i) {
-                const LineLayout::ImagePart &part = ll.images.at(i);
+            for (const LineLayout::ImagePart &part : ll.images) {
                 // 现取当前帧：GIF 是动图，每帧都不一样；按显示尺寸（设备像素）缩小解码，
                 // 5000 多像素的原图不再整张解成 64MB 塞进缓存。
                 const QImage img = PreviewImageCache::global()->frame(
                         part.url,
                         QSize(qCeil(part.width * dpr), qCeil(part.height * dpr)));
-                const qreal top = y + 6.0 + qMax<qreal>(0, (rowH - part.height) / 2.0);
+                // part.x / part.y 是布局阶段按行排好、并按 <p align> 对齐后的位置
+                // （多行换行时每张图各自一份，对齐方式每行一致）。
+                const QRectF dst(part.x, y + part.y, part.width, part.height);
                 if (!img.isNull()) {
-                    p.drawImage(QRectF(x, top, part.width, part.height), img);
+                    p.drawImage(dst, img);
                 } else {
                     // 没加载出来（还在下载 / 地址失效）：占位块
-                    p.fillRect(QRectF(x, top, part.width, part.height), m_surf2);
+                    p.fillRect(dst, m_surf2);
                     p.setPen(m_ink3);
-                    p.drawText(QRectF(x, top, part.width, part.height), Qt::AlignCenter,
+                    p.drawText(dst, Qt::AlignCenter,
                                part.alt.isEmpty() ? QStringLiteral("图片") : part.alt);
                 }
-                x += part.width + (i + 1 < ll.images.size() ? kImageGap : 0.0);
             }
             p.restore();
             return;
@@ -2210,6 +2269,21 @@ void VirtualPaintItem::selectLineAt(int line)
     if (!m_model || line < 0 || line >= m_model->count())
         return;
     setSelection(line, 0, line, lineSelectText(line).size());
+}
+
+QVariantList VirtualPaintItem::imageRects(int i) const
+{
+    QVariantList out;
+    const LineLayout ll = layout(i);
+    for (const LineLayout::ImagePart &part : ll.images) {
+        QVariantMap m;
+        m.insert(QStringLiteral("x"), part.x);
+        m.insert(QStringLiteral("y"), part.y);
+        m.insert(QStringLiteral("w"), part.width);
+        m.insert(QStringLiteral("h"), part.height);
+        out.append(m);
+    }
+    return out;
 }
 
 qreal VirtualPaintItem::rowTop(int line) const

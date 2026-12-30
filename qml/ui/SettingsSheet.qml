@@ -12,7 +12,6 @@ SideSheet {
 
     // 「版本信息」按钮交给主窗口打开关于对话框：抽屉自己做会跟遮罩抢层级
     signal aboutRequested()
-    signal updateRequested()
     signal toastRequested(string text)
 
     function openFontPicker() {
@@ -84,25 +83,7 @@ SideSheet {
         return family;
     }
 
-    // 应用内更新：检查仓库最新 Release；有新版本交给主窗口弹窗展示，
-    // 设置页这里不再堆状态文字。
-    function checkUpdate() {
-        UpdateChecker.checkForUpdates();
-    }
-    Connections {
-        target: UpdateChecker
-        function onReleaseChanged() {
-            if (UpdateChecker.hasUpdate)
-                sheet.updateRequested();
-        }
-        function onStatusChanged() {
-            const m = UpdateChecker.statusMessage;
-            if (UpdateChecker.hasUpdate || UpdateChecker.downloading || UpdateChecker.checking)
-                return;
-            if (m.indexOf("已是最新") >= 0 || m.indexOf("检查更新失败") >= 0)
-                sheet.toastRequested(m);
-        }
-    }
+
 
     // 主页面预设：无 + 5 个固定底色 + 自定义。
     readonly property var bgPresets: [
@@ -284,7 +265,9 @@ SideSheet {
 
                 // 主页面底色是主题配色的一部分，和强调色放在同一个「外观」组里。
                 RowItem {
-                    visible: AppSettings.bgKind === "color"
+                    // 默认 bgKind 为空字符串（""）时界面本来就是纯色背景，「类型」分段显示「纯色」，
+                    // 这里必须与分段当前项同步：只要当前是纯色类型就显示调色组，无需先点一下。
+                    visible: AppSettings.bgKind === "color" || AppSettings.bgKind === ""
                     title: "主页面"
 
                     BgSwatches {
@@ -905,83 +888,6 @@ SideSheet {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: sheet.openAbout()
-                        }
-                    }
-                    Btn {
-                        text: UpdateChecker.checking ? "检查中…" : "检查更新"
-                        size: "sm"
-                        variant: "sec"
-                        enabled: !UpdateChecker.checking && !UpdateChecker.downloading
-                        onClicked: sheet.checkUpdate()
-                    }
-                }
-
-                RowItem {
-                    title: "允许明文 HTTP 更新源"
-
-                    Toggle {
-                        checked: UpdateChecker.allowInsecureHttp
-                        onToggled: (v) => UpdateChecker.allowInsecureHttp = v
-                    }
-                }
-
-                Item {
-                    width: parent.width
-                    height: updInfoCol.implicitHeight + 22
-
-                    Column {
-                        id: updInfoCol
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.leftMargin: 18
-                        anchors.rightMargin: 18
-                        anchors.top: parent.top
-                        spacing: 8
-
-                        Text {
-                            width: parent.width
-                            text: "更新源：" + UpdateChecker.repositoryUrl
-                            font.family: Tokens.uiFont
-                            font.pixelSize: 11
-                            color: Tokens.ink3
-                            elide: Text.ElideMiddle
-                        }
-
-                        Field {
-                            id: tokenField
-                            width: parent.width
-                            icon: ""
-                            placeholder: "私有仓库访问令牌（可选，保存在 settings.ini）"
-                            text: UpdateChecker.token
-                            onEdited: (t) => {
-                                if (UpdateChecker.token !== t)
-                                    tokenSaveTimer.restart();
-                            }
-                            onAccepted: {
-                                tokenSaveTimer.stop();
-                                if (UpdateChecker.token !== text)
-                                    UpdateChecker.token = text;
-                            }
-
-                            Timer {
-                                id: tokenSaveTimer
-                                interval: 600
-                                repeat: false
-                                onTriggered: {
-                                    if (UpdateChecker.token !== tokenField.text)
-                                        UpdateChecker.token = tokenField.text;
-                                }
-                            }
-                        }
-
-                        Text {
-                            width: parent.width
-                            text: "安全说明：token 仅走 HTTPS（本机回环或开启上方开关除外）且只发往同域 API；安装包强制 SHA-256 校验，发版时请提供 GitHub digest 或附带 SHA256SUMS.txt。"
-                            font.family: Tokens.uiFont
-                            font.pixelSize: 10
-                            color: Tokens.ink3
-                            wrapMode: Text.WordWrap
-                            lineHeight: 1.35
                         }
                     }
                 }

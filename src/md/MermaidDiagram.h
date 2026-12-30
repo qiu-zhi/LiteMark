@@ -61,11 +61,11 @@ public:
     enum EdgeHead {
         HeadNone = 0,
         HeadArrow = 1,          // 实心箭头
-        HeadTriangle = 2,       // 空心三角（继承）
+        HeadTriangle = 2,       // 空心三角（继承/实现）
         HeadDiamond = 3,        // 实心菱形（组合）
         HeadDiamondHollow = 4,  // 空心菱形（聚合）
-        HeadCrow = 5,           // 乌鸦脚（ER）
-        HeadBar = 6             // 垂直短杠（ER）
+        HeadCrow = 5,           // 保留枚举值（ER 基数现由 erHeadCode / erTailCode 绘制）
+        HeadBar = 6
     };
 
     struct NodeDraw {
@@ -77,12 +77,18 @@ public:
     };
     struct EdgeDraw {
         QPainterPath path;
-        QPointF tip;            // 箭头尖端
-        QPointF dir;            // 箭头方向（单位向量）
+        QPointF tip;            // 主箭头尖端（path 终点）
+        QPointF dir;            // 主箭头方向（单位向量，指向箭头尖端）
         EdgeStyle style = EdgeSolid;
         int head = HeadArrow;
         QString label;
         QRectF labelRect;
+        // 尾端符号（ER 图左端基数 / 类图 headAtSource 箭头等）。tailHead 为 HeadNone 时不绘制。
+        QPointF tailTip;
+        QPointF tailDir;        // 指向尾端箭头尖端的单位向量
+        int tailHead = HeadNone;
+        int erTailCode = 0;     // ER 尾端（源框）基数编码：1=恰好一 2=零或一 3=一或多 4=零或多
+        int erHeadCode = 0;     // ER 主端（目标框）基数编码，取值同上
     };
     struct BoxDraw {
         QRectF rect;

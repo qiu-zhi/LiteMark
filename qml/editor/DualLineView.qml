@@ -1,9 +1,9 @@
 import QtQuick 2.15
 import QtQuick.Controls 2.15
 import LiteMark
-// 双视图：左右各一个虚拟行列表，共用同一份行模型；行号保证"同下标对齐"，
-// 滚动联动按**小数行号**锚定（见 pushTo / syncAnchor），不按像素比例 ——
-// 两份内容总高和高度分布都不同，比例在中段就错开。
+// 双视图：左右各一个虚拟行列表，共用同一份行模型。
+// 滚动联动按**进度百分比**（progress = contentY / scrollMax）对应：不追求逐行对齐
+// （预览图片/流程图高度大，行号对得齐进度反而对不齐），而是保证两边滑块进度一致。
 // 左侧可编辑（EditableCanvasView 共用一个编辑控件，由 EditorState 管跨行光标/选区），
 // 右侧只读渲染（SelfDrawnView）。
 //
@@ -29,21 +29,13 @@ Item {
     // 分栏比例（0.2~0.8），默认取设置里的值
     property real splitRatio: AppSettings.splitRatio
 
-    // 上一次推送出去的锚点（小数行号）。对侧落位后回报的锚点与它几乎相同，
-    // 这时不能反向再推 —— 否则两边来回拉锯，表现就是抖、并且停在中途。
-    // syncTimer 的静默期同样要够长（420ms）：虚拟列表落位是渐进的，
-    // 闸门太短的话，它后半段的回报会被当成"用户滚了"，一推就拉锯。
+    // 上一次推送出去的源进度（0..1）与期望目标进度。对侧回报接近这两个值时视为回声不反推，
+    // 避免两边来回拉锯。
     property real guardP: -1
-    // 最近一次推过去的目标行号（端点混合后被动侧应该停的行）。回声判定用。
     property real guardEcho: -1
-    // 刚被推过去的那一侧：它的回声一律忽略。
-    // 只靠死区不够——滚到文档末尾时，行高较大的一侧到不了目标行，
-    // 会回报一个差很多的行号，两边就会来回推。
+    // 刚被推过去的那一侧：落位期间的回报按 guardEcho 判定是否回声。
     property var syncTarget: null
-    // 被推的一侧在多长时间内不许反推。预览侧行高不定（大图、表格），
-    // positionViewAtIndex 之后 ListView 还会再校正几帧，这期间回报的行号
-    // 跟目标差好几行；syncTarget 闸门过期后预览就被拽回去，表现是"滚预览时一抖一抖"。
-    // 给足 260ms 让它落稳。
+    // 拖动期间被动侧不许反推的时间窗：防止拖动途中被迟到的回报拽回去（毫秒时间戳）。
     property double leftSuppressUntil: 0
     property double rightSuppressUntil: 0
     // 程序性跳转（查找、Ctrl+Home、打开文件定位）之后的宽限窗口。
@@ -78,25 +70,17 @@ Item {
         // "滚轮稍微动一下就到文末"的根因）。这里直接不推。
         if (!root.showLeft || !root.showRight)
             return;
-        // **按小数行号同步，不按像素比例。**
-        // 两侧是同一份行模型的两个投影，行号一一对应 —— 左栏视口顶端是
-        // 第 210.3 行，右栏就滚到第 210.3 行贴顶。图片、表格把行撑高多少
-        // 都不影响这个对应关系。
-        //
-        // 之前用 progress = contentY / scrollMax：两份内容总高不同、高度分布
-        // 也不同，同一个比例落到的行在中段就错开，越往下差得越多 —— 用户看到的
-        // "左右对不上"。别人的编辑器之所以对得齐，正是因为它同步的是
-        // "同一行"，不是"同一个百分比"。
-        const anchor = source.syncAnchor;
-
-        // 被推过去的那一侧，落位后**应该**回报的行号。中段就等于 anchor；
-        // 末端经过端点混合后和 anchor 不同（见 blendAnchor），回声判定要拿它比，
-        // 否则被动侧一落位就被当成"用户滚了"，反过来把主动侧拽走。
-        const targetAnchor = root.blendAnchor(source, target, anchor);
+        // 按进度百分比同步：源侧进度 p 是多少，目标侧就滚到自己的 p * 活账上限。
+        // 图片/流程图/字号把某一侧的行撑高，只会改它每一像素对应的百分比，
+        // 推完两边进度条读数仍然一致；到顶 p=0、到底 p=1 两端天然对齐。
+        const p = source.progress;
+        // 被动侧落位后**应该**回报的进度（echo 判定用它，避免把被动侧的回声反推回去）。
+        const targetP = (p <= 0.0005 || p >= 0.9995) ? p
+                        : (target.scrollMax > 0.5 ? p : 0);
 
         syncTarget = target;
-        guardP = anchor;
-        guardEcho = targetAnchor;
+        guardP = p;
+        guardEcho = targetP;
         // 只延长不缩短：拖动期间 onScrollDragStarted 已经把对侧静音到很久以后，
         // 这里若直接赋值成 now+260 会把那道闸门提前打开，拖动中途被动侧的回声
         // 就会反过来推主动侧（表现是拖到一半被拽回去）。
@@ -104,11 +88,10 @@ Item {
             leftSuppressUntil = Math.max(leftSuppressUntil, Date.now() + 260);
         else
             rightSuppressUntil = Math.max(rightSuppressUntil, Date.now() + 260);
-        // 两端走定位、中段走行号锚点。两端必须定位：contentY 写 0 会被 ListView
-        // 拉回去，写 max 又会停在内容外露出空白。
+        // 两端 p=0 / p=1 贴死到顶/钉底，中段按比例落位。
         const tP = perfTrace ? Date.now() : 0;
         pushing = true;
-        target.positionAtLine(targetAnchor);
+        target.positionAtProgress(p);
         pushing = false;
         if (perfTrace)
             perfPushMs = Date.now() - tP;
@@ -118,43 +101,6 @@ Item {
     property bool perfTrace: false
     property real perfPushMs: 0
 
-    // ---- 端点混合：让被动侧"和主动侧同时"到底 / 到顶，而不是最后一刻被拽到底 ----
-    // 两侧是同一份行模型，但可视行数不同（右侧图片把行撑高、或右侧更宽折行少）：
-    // 左侧到底时视口顶是第 N 行，右侧按行号贴到第 N 行时，离它自己的底还差
-    // （左侧可视行数 − 右侧可视行数）行。旧行为是全程按行号贴，直到主动侧的
-    // 锚点被钉成末行才让右侧 scrollToEnd —— 用户看到的就是"左边到底了，右边
-    // 还没到底；再动一下，右边猛地窜到底"。
-    //
-    // 做法：主动侧进度 p 的最后一段（EDGE）里，把目标行号从"行号锚点"平滑地
-    // 过渡到"按像素进度换算出来的行号"（progLine）。p = 1 时 progLine 正是被动侧
-    // 自己的末尾位置，于是两侧同时到底；过渡用 smoothstep，没有任何一帧是跳的。
-    // 中段（p < 1 − EDGE）完全不受影响，仍是同一行贴顶。
-    // 顶部不需要混合：第 0 行贴顶对两侧都是顶，本来就是对齐的。
-    readonly property real syncEdge: 0.2
-    function blendAnchor(source, target, anchor) {
-        const n = source.count;
-        if (n <= 1 || target.count <= 1)
-            return anchor;
-        // 拖动期间直接用记账累计位置（鼠标位移的纯累加，单调），
-        // 不读 progress 绑定：它依赖 firstLineF，而本函数就是在它的变化信号里被调到的。
-        const p = source.dragging && source.dragLimit > 0
-                ? Math.min(1, source.dragAccY / source.dragLimit)
-                : source.progress;
-        const edge = syncEdge;
-        if (p < 1 - edge)
-            return anchor;
-        if (p >= 0.999 || anchor >= n - 1)
-            return n - 1;
-        const sm = target.scrollMax;
-        // 对侧根本不能滚：它没有"末尾"可追，按行号交给 positionAtLine 夹住即可
-        if (sm <= 0)
-            return anchor;
-        let w = (p - (1 - edge)) / edge;
-        w = w * w * (3 - 2 * w);
-        const progLine = target.rowAtAccountedY(p * sm);
-        return anchor + (progLine - anchor) * w;
-    }
-
     Timer {
         id: syncTimer
         interval: 420
@@ -163,10 +109,8 @@ Item {
     }
 
     // ---- 同步节流 ----
-    // 被动侧每帧被写 contentY，ListView 就要 refill 一次，观感是持续抖动。
-    // 所以滚轮/触控板这类高频滚动按 120ms 节流：跟得上手，又不至于抖。
-    //
-    // 拖滚动条期间**不节流**（这是需求：主动拖、另一侧连续跟随）。
+    // 滚轮/触控板这类高频滚动按 120ms 节流：跟得上手，又不至于每帧重排抖动。
+    // 拖滚动条期间**不节流**：被动侧回声已被整段静音，即时跟随最连贯。
     // 早期版本在拖动时直接不推、松手才补一次，表现是"拖的时候另一侧纹丝不动，
     // 一松手猛跳一屏"；后来又改成照常 120ms 节流，仍然是一秒八跳，
     // 和主动侧的连续位移对不上（实测进度差 0.11）。
@@ -313,12 +257,10 @@ Item {
         // 正确判据：这一侧报回来的锚点，是不是"我们刚把它推到的地方"。
         // 是 → 回声，丢弃；不是 → 它真的动了，清掉标记照常推。
         if (source === syncTarget) {
-            if (Math.abs(source.syncAnchor - guardEcho) < 1.0)
+            if (Math.abs(source.progress - guardEcho) < 0.025)
                 return;
-            // 被推的一侧比主动侧短：推到末段时它已被 ListView 夹在自己的底上，
-            // 回报 count-1 而不是我们算的目标行。这也是回声，不能当成"用户滚了"
-            // 去反推（表现是松手后主动侧被拽到底）。
-            if (source.atBottom && guardEcho >= source.count - 1 - 120)
+            // 被推到顶 / 底的回声（内容不足一屏时它只能停在 0）
+            if ((guardEcho <= 0.001 && source.atTop) || (guardEcho >= 0.999 && source.atBottom))
                 return;
             syncTarget = null;
         }
@@ -347,12 +289,10 @@ Item {
         // topInset 会让两栏一起上移两三行 —— 用死区去卡这些差异只会误判成"用户滚了"。
         if (Date.now() < programmaticUntil)
             return;
-        // 死区按小数行号算。对侧刚被推到第 N 行，它落位后回报的锚点自然也
-        // 接近 N，这时候再反推一次就是来回拉锯（抖、停在中途）。
-        // 0.35 行：足够吞掉贴顶定位的取整误差，又不会挡住真实滚动
-        // （滚轮一格通常是 3 行以上）。
-        const a = source.syncAnchor;
-        if (Math.abs(a - guardP) < 0.35)
+        // 死区按进度百分比算：刚推过去 1.5% 以内的回报视为回声/像素取整误差，
+        // 再小的死区会在"落位后首行取整"上反复互推；真实滚轮一格通常远大于它。
+        const p = source.progress;
+        if (Math.abs(p - guardP) < 0.015)
             return;
         queuePush(source);
     }

@@ -319,13 +319,6 @@ public:
     QStringList recentFiles() const;
     void setRecentFiles(const QStringList &paths);
 
-    // [updates] 配置组：统一走共享 m_settings，避免另开 QSettings 实例互相覆盖缓存。
-    QString updateRepoSetting() const;
-    QString updateTokenSetting() const;
-    void setUpdateTokenSetting(const QString &token);
-    bool updateAllowHttpSetting() const;
-    void setUpdateAllowHttpSetting(bool allowed);
-
 signals:
 
     void accentChanged();

@@ -30,6 +30,11 @@ class Document : public QObject
     // 500MB 的文档比一次要 400ms，而且打开文件时会被比两次。
     Q_PROPERTY(qint64 textRevision READ textRevision NOTIFY textChanged)
     Q_PROPERTY(bool modified READ modified WRITE setModified NOTIFY modifiedChanged)
+    // 磁盘上的文件被外部改过、还等着用户确认（重新加载 / 保留当前内容）。
+    // 这段时间里自动保存必须停手：内存里装的还是旧正文，一落盘就把别人
+    // 刚写进去的内容盖掉了，再点「重新加载」读回来的反而是自己写回去的旧内容。
+    Q_PROPERTY(bool externalChangePending READ externalChangePending
+               NOTIFY externalChangePendingChanged)
     Q_PROPERTY(bool untitled READ untitled NOTIFY filePathChanged)
     Q_PROPERTY(QString encoding READ encoding NOTIFY encodingChanged)
     Q_PROPERTY(int charCount READ charCount NOTIFY textChanged)
@@ -61,8 +66,12 @@ public:
     void setText(const QString &v);
     qint64 textRevision() const { return m_textRevision; }
     bool modified() const { return m_modified; }
+    bool externalChangePending() const { return m_extPending; }
     // QML 会直接调用 doc.setModified(false)，因此必须是可调用方法。
     Q_INVOKABLE void setModified(bool v);
+    // 用户选了「保留当前内容」（或关掉了提示框）：只是把"待确认"标记放掉，
+    // 不碰正文。之后再被外部改动还会重新弹提示。
+    Q_INVOKABLE void dismissExternalChange();
     bool untitled() const { return m_filePath.isEmpty(); }
     QString encoding() const { return m_encoding; }
     int charCount() const { return int(m_text.size()); }
@@ -93,6 +102,7 @@ signals:
     void saveTargetUriChanged();
     void textChanged();
     void modifiedChanged();
+    void externalChangePendingChanged();
     void encodingChanged();
     void wordCountChanged();
     void saved();
@@ -119,6 +129,7 @@ private:
     void handleFileChanged(const QString &path);
     void handleDirectoryChanged(const QString &dir);
     void noteOwnWrite();
+    void setExtPending(bool v);
     void invalidateWordCount();
     // 分片统计：每次只扫一小段，剩下的交给定时器，避免 500MB 文档一口气
     // 卡住 GUI 400ms（状态栏的 wordCount 绑定是在首帧之前求值的）。
