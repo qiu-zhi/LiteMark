@@ -2,6 +2,12 @@ name: macOS Build
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "macOS runner label"
+        required: false
+        default: "macos-15"
+        type: string
 
 permissions:
   contents: read
@@ -13,7 +19,7 @@ concurrency:
 jobs:
   build-macos:
     name: Build macOS universal app
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 45
     env:
       QT_VERSION: "6.12.0"
