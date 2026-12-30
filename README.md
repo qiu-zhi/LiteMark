@@ -95,13 +95,13 @@ Download from the [Releases](../../releases) page:
 
 ### First launch on macOS
 
-The macOS build requires **macOS 14.4** or later and covers models from 2018 onward. The current package is ad-hoc signed and not notarized by Apple, so Gatekeeper blocks the first launch after downloading from the web:
+LiteMark is ad-hoc signed and not notarized, so Gatekeeper blocks the first launch:
 
-1. Open the DMG and drag `LiteMark.app` into the Applications folder.
-2. In Applications, right-click (or Control-click) LiteMark, choose Open, then click Open to confirm.
-3. If it is still blocked: go to System Settings → Privacy & Security and click Open Anyway at the bottom; after that LiteMark launches normally with a double-click.
+1. Open the DMG and drag `LiteMark.app` into Applications.
+2. In Applications, right-click LiteMark → Open, then confirm Open.
+3. If still blocked, go to System Settings → Privacy & Security and click Open Anyway.
 
-The DMG includes `首次打开说明.txt` (first-launch instructions, in Chinese). You can also open `.md` files in Finder with Open With → LiteMark, or drag a file onto the Dock icon.
+To open `.md` files, choose Open With → LiteMark in Finder, or drag a file onto the Dock icon.
 
 ### Windows 7 SP1 64-bit updates (install in order)
 
