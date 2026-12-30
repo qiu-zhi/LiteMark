@@ -4,7 +4,7 @@
     收集 LiteMark 的运行依赖到指定目录（windeployqt + 精简）。
 
 .DESCRIPTION
-    供 build-installer.ps1 / build-portable.ps1 共用。
+    供 build-installer.ps1 使用。
     只保留 Basic 控件风格和实际用到的 QML 模块，去掉 windeployqt 顺带收集的
     材质/图片/通用风格、PDF、Lottie、虚拟键盘、Quick3D、QML 调试器等。
     Qt5（5.15）与 Qt6 的运行时目录布局不同（Qt5 的 QML 模块直接放在 stage 根目录、

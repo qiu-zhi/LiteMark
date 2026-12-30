@@ -1,6 +1,6 @@
 # 打包与安装器
 
-轻墨 LiteMark 的打包说明，覆盖 Windows 安装包 / 便携版与 Android APK。
+轻墨 LiteMark 的打包说明，覆盖 Windows 安装包与 Android APK。
 
 ## 构建档位（Windows）
 
@@ -50,15 +50,9 @@ powershell -ExecutionPolicy Bypass -File package\build-installer.ps1 -SkipBuild 
 # Qt5 档位（Win7 SP1 64 位通用包）：先在 vcvars64 环境中 cmake --build build-qt5，再跳过编译打包
 powershell -ExecutionPolicy Bypass -File package\build-installer.ps1 -Profile qt5 -SkipBuild `
     -QtBin "<Qt5>\5.15.2\msvc2019_64\bin" -IfwDir "<QtIFW3>"
-
-# 便携版（解压即用，不写注册表）
-powershell -ExecutionPolicy Bypass -File package\build-portable.ps1 `
-    -QtBin "<Qt6>\6.12.0\mingw_64\bin"
-powershell -ExecutionPolicy Bypass -File package\build-portable.ps1 -Profile qt5 `
-    -QtBin "<Qt5>\5.15.2\msvc2019_64\bin"
 ```
 
-可用参数：`-Profile qt6|qt5`、`-Version`、`-BuildDir`、`-QtBin`、`-IfwDir`、`-SkipBuild`（`build-installer.ps1`）；`build-portable.ps1` 支持 `-Profile`、`-Version`、`-BuildDir`、`-QtBin`、`-SkipBuild`。
+可用参数：`-Profile qt6|qt5`、`-Version`、`-BuildDir`、`-QtBin`、`-IfwDir`、`-SkipBuild`。
 
 产物：
 
@@ -66,7 +60,6 @@ powershell -ExecutionPolicy Bypass -File package\build-portable.ps1 -Profile qt5
 | --- | --- |
 | `package\build\out\LiteMark-Setup-<版本>.exe` | Qt6 档位单文件离线安装包 |
 | `package\build\out\LiteMark-Setup-<版本>-win7.exe` | Qt5 档位单文件离线安装包 |
-| `package\build\out\LiteMark-Portable-<版本>.zip` / `...-win7.zip` | 便携版 |
 | `package\build\stage\`、`package\build\ifw\` | 运行时暂存与临时 QtIFW 工程（可删除） |
 
 打包要点：
@@ -120,6 +113,5 @@ package/
 │  ├─ capture-pages.ps1        安装器逐页截图核对
 │  └─ flash-probe.ps1          检查安装器启动瞬间的窗口 / 子进程
 ├─ build-installer.ps1         Windows 安装包（qt6 / qt5）
-├─ build-portable.ps1          Windows 便携版
 └─ build-android.ps1           Android APK
 ```
