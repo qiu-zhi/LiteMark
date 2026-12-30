@@ -37,7 +37,7 @@ After turning on the minimal mode switch in Settings, click the preview to enter
 
 **Parsing, layout, and drawing are all implemented in Qt (QPainter), with no dependency on Mermaid.js, a browser engine, or any third-party rendering library.**
 
-Supports flowcharts, sequence diagrams, class diagrams, state diagrams, ER diagrams, pie charts, gantt charts, mind maps, timelines, user journeys, git graphs, quadrant charts, requirement diagrams, sankey diagrams, and xychart (bar and line) charts. See [Mermaid support](docs/mermaid-support.md) (in Chinese) for the full syntax scope. Below are LiteMark's dark-theme preview renderings:
+Supports flowcharts, sequence diagrams, class diagrams, state diagrams, ER diagrams, pie charts, gantt charts, mind maps, timelines, user journeys, git graphs, quadrant charts, requirement diagrams, sankey diagrams, and xychart (bar and line) charts. See [Mermaid support](docs/mermaid-support-en.md) for the full syntax scope. Below are LiteMark's dark-theme preview renderings:
 
 <p align="center">
   <img src="docs/images/en/mermaid/01-state-diagram.png" width="45%" align="top" alt="State diagram">
@@ -118,7 +118,7 @@ The VC runtime cannot replace KB4490628 / KB4474419; 32-bit Windows is not suppo
 Requirements: CMake ≥ 3.21, C++20, Ninja (or Make).
 
 - **Default target: Qt 6.12** — Windows 10/11 (64-bit) with MinGW 64-bit or MSVC; macOS 14.4 and later builds a universal binary with clang, see `.github/workflows/macos.yml` for the packaging workflow.
-- **Android**: Qt 6.12; see the [packaging guide](package/README.md) (in Chinese) for build and packaging steps.
+- **Android**: Qt 6.12; see the [packaging guide](package/README.en.md) for build and packaging steps.
 - **Windows 7 compatibility: Qt 5.15.2**, MSVC 2019 64-bit, for Windows 7 SP1 64-bit; pass `-DLITEMARK_USE_QT5=ON` when configuring.
 
 ```bash
@@ -139,7 +139,7 @@ cmake -G Ninja -B build-qt5 -DCMAKE_BUILD_TYPE=Release -DLITEMARK_USE_QT5=ON \
 cmake --build build-qt5
 ```
 
-On Windows the output is `build/LiteMark.exe` (Qt 6) or `build-qt5/LiteMark.exe` (Qt 5); at runtime the matching Qt `bin` directory must be on `PATH` (release packages copy the runtime with the packaging scripts). On macOS the output is `build-macos/LiteMark.app`, with Qt frameworks copied by `macdeployqt` and the bundle ad-hoc signed. For Android build and packaging, see the [packaging guide](package/README.md) (in Chinese).
+On Windows the output is `build/LiteMark.exe` (Qt 6) or `build-qt5/LiteMark.exe` (Qt 5); at runtime the matching Qt `bin` directory must be on `PATH` (release packages copy the runtime with the packaging scripts). On macOS the output is `build-macos/LiteMark.app`, with Qt frameworks copied by `macdeployqt` and the bundle ad-hoc signed. For Android build and packaging, see the [packaging guide](package/README.en.md).
 
 ## License
 

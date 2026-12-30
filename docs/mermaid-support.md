@@ -1,5 +1,7 @@
 # Mermaid 支持说明
 
+[English](mermaid-support-en.md) | 简体中文
+
 LiteMark 在预览区原生渲染 ```` ```mermaid ```` 代码块。解析、布局与绘制全部由 Qt（QPainter）实现，不依赖 Mermaid.js、浏览器内核或第三方渲染库。
 
 当前实现的是 **Mermaid 常用语法子集**，不是 Mermaid 全量兼容。

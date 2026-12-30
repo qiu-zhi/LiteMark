@@ -1,5 +1,7 @@
 # 打包与安装器
 
+[English](README.en.md) | 简体中文
+
 轻墨 LiteMark 的打包说明，覆盖 Windows 安装包与 Android APK。
 
 ## 构建档位（Windows）
